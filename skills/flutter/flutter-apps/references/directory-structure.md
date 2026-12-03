@@ -21,28 +21,24 @@ project_root/
 lib/
 ├── core
 ├── data
-├──── datasources
-├─────── local
-├─────── remote
-├──── dtos
-├─────── request
-├─────── response
-├──── entities
-├──── repositories
 ├── di
-├── domain
-├──── usecases
-├──── models
-├──── failures
 ├── presentation
-├──── {features_a}
-├─────── screens
-├─────── states
 └── main.dart
 ```
 
-- `core` is a shared directory, where it can be used for layer data, domain, and presentation.
-- `data` is a layer for datasource, it get data from remote datasource like api, get data from local storage os. `data` is who send the information for `domain` layer. data may depends on core, data depends on domain, data is not allowed to depends on presentation and di
+
+## `core/` Structure
+
+```text
+lib/
+├─ core
+├─── keys
+├─── constants
+```
+
+- `core` is a shared directory, where it can be used for layer data, domain, and presentation. `core` is not allowed depends on di, data, domain or presentation.
+- `keys` where list of key constant can be saved, such as firebase remote config key, widget key for instrument test or automation test.
+- `constants` where list of code or constant saved, such as error code from BE for specific handling failures, etc
 
 ## `data/` Structure
 
@@ -78,31 +74,28 @@ lib/
 - `failures` is a place where business failures class belongs, its not a technical exception, its a business failures such as `InsufficientBalance`, `EligibleTransfer`
 - `domain` might depends on `core`, but not allowed to depends on `data`, `presentation`, `di`.
 
-## Feature / Layer Layout
+## `presentation/` Structure
 
 ```text
-lib/...
-└── TODO: fill single feature or layer tree
+lib/
+├─ presentation
+├─── {features_a}
+├────── screens
+├────── states
 ```
 
-- TODO: Define internal layers/subfolders (e.g., `data/`, `domain/`, `presentation/`) and what goes into each.
+- `presentation` is a layer where user interacts with. presentation usually have many feature, (e.g., Transaction, Authentication, Activation, etc).
+- `presentation` is only allowed to depends on domain  or core, and not allowed to depends on data, and di.
+- every `{feature}`, usually have a screens where each screen lives, and states for every state management lives (e.g., bank_transfer_bloc, bank_transfer_event, or bank_transfer_state).
 
 ## Dependency & Import Rules
 
-- TODO: Define which folders/layers may import which, and what is forbidden.
-- TODO: Specify package imports vs relative imports convention.
+- Search best potential and top like or top star library in pub dev.
+- prefer not used library directly from github unless its requires, always give a warning for this library.
 
 ## File & Folder Naming Conventions
 
-| Artifact | Convention | Example |
-|----------|------------|---------|
-| Folder | TODO | TODO |
-| Screen / Page | TODO | TODO |
-| Widget | TODO | TODO |
-| State / Controller / Bloc | TODO | TODO |
-| Repository / Data source | TODO | TODO |
-| Model / DTO / Entity | TODO | TODO |
-| Test file | TODO | TODO |
+- always use suffix type of file. (e.g., transaction_remote_datasource, transaction_remote_datasource_impl, transaction_repository, transaction_repository_impl, transfer_to_other_bank_usecase, transfer_confirmation_screen)
 
 ## Adding a New Feature Checklist
 
