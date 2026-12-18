@@ -20,12 +20,12 @@ skills/<skill-name>/
     └── <platform>.md
 ```
 
-Use only the folders the skill needs. Optional extras: `scripts/`, `assets/`.
+Every folder is optional. A small skill MAY hold all its content directly in `SKILL.md` and have no `practices/` or `platforms/`. Add a folder only when the skill needs it. Optional extras: `scripts/`, `assets/`.
 
 ### `SKILL.md`
 
 - Frontmatter: `name` and `description`. The description says what the skill does and when to use it, in third person.
-- Body: a short router. Tell the reader which file to read for each task and each platform, and in what order. No rules or code here.
+- Body: when the skill has `practices/` or `platforms/`, a short router that tells the reader which file to read for each task and each platform, and in what order, with no rules or code. When the skill has neither, the rules live directly in the body.
 - Keep stubs marked with `metadata.internal: true` until the skill is ready.
 
 ### `practices/`
@@ -61,7 +61,7 @@ Material specific to one platform.
 ## Before finishing
 
 - [ ] Folder name equals frontmatter `name`
-- [ ] `SKILL.md` only routes; every file it names exists
+- [ ] If the skill has `practices/` or `platforms/`, `SKILL.md` only routes and every file it names exists
 - [ ] `practices/` mentions no language, library or platform API
 - [ ] `platforms/` files link to their practices and to official docs
 - [ ] Every relative link resolves

@@ -19,6 +19,7 @@ npx skills add OWNER/skills --skill monorepo-android
 npx skills add OWNER/skills --skill multi-repo-flutter
 npx skills add OWNER/skills --skill flutter-apps
 npx skills add OWNER/skills --skill cryptography
+npx skills add OWNER/skills --skill ux-skills
 npx skills add OWNER/skills --skill digital-credentials
 
 # Install everything (use sparingly)
@@ -41,6 +42,8 @@ skills/
 │   ├── SKILL.md
 │   ├── practices/
 │   └── platforms/
+├── ux-skills/               # target layout, SKILL.md only
+│   └── SKILL.md
 ├── android/
 │   └── monorepo-android/    # legacy layout, pending migration
 ├── flutter/
@@ -66,6 +69,7 @@ skills/
 | `flutter-apps` | flutter | stub (internal) |
 | `kotlin-apps` | kotlin | stub (internal) |
 | `cryptography` | (flat) | in progress |
+| `ux-skills` | (flat) | in progress |
 | `digital-credentials` | digital-credentials | stub (internal) |
 
 ## Add a skill
