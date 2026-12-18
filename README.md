@@ -17,7 +17,7 @@ npx skills add OWNER/skills --list
 # Install one skill by frontmatter name
 npx skills add OWNER/skills --skill monorepo-android
 npx skills add OWNER/skills --skill multi-repo-flutter
-npx skills add OWNER/skills --skill flutter
+npx skills add OWNER/skills --skill flutter-apps
 npx skills add OWNER/skills --skill cryptography
 npx skills add OWNER/skills --skill digital-credentials
 
@@ -37,20 +37,25 @@ Browse the ecosystem at [skills.sh](https://skills.sh/).
 
 ```text
 skills/
+├── cryptography/            # target layout: skills/<skill-name>/
+│   ├── SKILL.md
+│   ├── practices/
+│   └── platforms/
 ├── android/
-│   └── monorepo-android/
+│   └── monorepo-android/    # legacy layout, pending migration
 ├── flutter/
-│   ├── flutter/
+│   ├── flutter-apps/
 │   └── multi-repo-flutter/
-├── cryptography/
-│   └── cryptography/
+├── kotlin/
+│   └── kotlin-apps/
 └── digital-credentials/
     └── digital-credentials/
 ```
 
-- Path pattern: `skills/<category>/<skill-name>/SKILL.md` (depth-2 catalog).
+- Target path pattern: `skills/<skill-name>/SKILL.md`. Skills still on `skills/<category>/<skill-name>/` are being migrated one at a time.
+- AI agents creating or editing skills: read [AGENTS.md](AGENTS.md).
 - No root `SKILL.md` (that would shadow nested skills).
-- Optional per skill: `references/`, `scripts/`, `assets/`.
+- Optional per skill: `practices/`, `platforms/`, `references/`, `scripts/`, `assets/`.
 
 ## Current skills
 
@@ -58,15 +63,16 @@ skills/
 |-------|----------|--------|
 | `monorepo-android` | android | stub (internal) |
 | `multi-repo-flutter` | flutter | stub (internal) |
-| `flutter` | flutter | stub (internal) |
-| `cryptography` | cryptography | stub (internal) |
+| `flutter-apps` | flutter | stub (internal) |
+| `kotlin-apps` | kotlin | stub (internal) |
+| `cryptography` | (flat) | in progress |
 | `digital-credentials` | digital-credentials | stub (internal) |
 
 ## Add a skill
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Short version:
+See [AGENTS.md](AGENTS.md) for the layout and writing rules:
 
-1. Create `skills/<category>/<skill-name>/SKILL.md`.
+1. Create `skills/<skill-name>/SKILL.md`.
 2. Fill `name` + `description` frontmatter.
 3. Author instructions; remove `metadata.internal: true` when ready.
 

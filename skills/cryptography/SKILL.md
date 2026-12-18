@@ -1,0 +1,35 @@
+---
+name: cryptography
+description: >-
+  Guides applied cryptography in mobile apps: best practices for a scheme
+  (currently HPKE) plus platform notes for Android/Kotlin, iOS/Swift, Flutter
+  and Java/Spring Boot. Use when implementing, generating keys for, or reviewing
+  encryption, key storage or key exchange code.
+---
+
+# Cryptography
+
+This file is an entry point. Pick the task and the platform, then read the files named below.
+
+## How to use
+
+1. Find the task in the table below and read its practice file first. It holds the rules, flow and do/don'ts and is not tied to any language.
+2. Find the platform and read its platform file. It holds the libraries, docs and platform gotchas.
+3. If a task has no practice file yet, say so. Do not invent rules.
+
+## Practices (what to do)
+
+| Task | Read |
+|------|------|
+| Public-key encryption / HPKE | [practices/hpke.md](practices/hpke.md) |
+
+More practices are added over time as files in `practices/`.
+
+## Platforms (how, on this platform)
+
+| Platform | Read |
+|----------|------|
+| Android / Kotlin | [platforms/kotlin.md](platforms/kotlin.md) |
+| iOS / Swift | [platforms/swift.md](platforms/swift.md) |
+| Flutter / Dart | [platforms/flutter.md](platforms/flutter.md) (also read the Kotlin and Swift files it links to) |
+| Java / Spring Boot | [platforms/java-spring-boot.md](platforms/java-spring-boot.md) |
