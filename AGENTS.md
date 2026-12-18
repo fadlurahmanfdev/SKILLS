@@ -34,6 +34,8 @@ Best practices that stay true in any language.
 
 - Content: do's and don'ts, flows, checklists, and sequence diagrams (Mermaid).
 - MUST NOT name a programming language, library, class, method or exception.
+- The one exception: a closing "Platform implementations" list of links to `../platforms/` files. Link labels may name the platform; the body may not.
+- MUST NOT reference example projects or their names. Use neutral placeholders such as `<app>/v1/<flow>`.
 - Test: if the app were rewritten in another language, the file would still be correct.
 - One file per topic or scheme. Do not create practices the user did not ask for.
 
@@ -44,6 +46,7 @@ Material specific to one platform.
 - One file per platform (for example `kotlin.md`, `swift.md`, `flutter.md`). Do not split per scheme.
 - Content: recommended libraries and native APIs with minimum versions, links to official docs, a table mapping practice rules to platform features, and platform-only gotchas.
 - Prefer links to official documentation over pasted code. Allow a snippet only when a rule is easy to get wrong, and keep it to a few lines.
+- A platform with no guidance yet gets a file that only points to the practice file. Do not invent platform steps.
 - Open the file with links to the related practice files. Verify library claims against official sources before writing them. Mark anything unverified `TODO`.
 
 ## Writing rules (model-agnostic)

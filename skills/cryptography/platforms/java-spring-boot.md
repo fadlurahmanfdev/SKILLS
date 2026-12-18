@@ -26,8 +26,25 @@ Pick the JDK API when the project's Java version allows it, otherwise the librar
 | Fail hard on decrypt errors | Let the exception propagate to an error handler that returns a generic error; never return partial plaintext |
 | No secrets in logs | Exclude key, plaintext and ciphertext fields from logging and from `toString()` |
 
+## HPKE verification on the server
+
+Maps the steps in [the verify flow](../practices/hpke.md#verify-flow-recipient) to Spring Boot and Java.
+
+| Step | Spring Boot / Java |
+|------|--------------------|
+| Load challenge, check it belongs to the identifier | Repository lookup by identifier, then compare the challenge value |
+| Consume atomically | A JPA `@Modifying` update (`... WHERE identifier = ? AND challenge = ?`) that returns the row count; continue only when it is `1`. Do not wrap the consume and the later decrypt in one rollback-able `@Transactional`, or a failed login would give the challenge back |
+| Check expiry | Compare `Instant.now()` with the stored expiry after consuming |
+| Check payload | Decode Base64 and check the length before calling HPKE |
+| Open | Bouncy Castle `HPKE.open(...)`. Create a new `HPKE` instance per call; it keeps state and is not thread-safe |
+| Delete the private key | Delete the challenge row on success, and delete expired rows from a `@Scheduled` job |
+| One uniform error | Catch `InvalidCipherTextException` and `RuntimeException` around `open` and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |
+| Compare secrets | `MessageDigest.isEqual` on bytes, or a password hash verifier |
+
 ## Gotchas
 
+- Bouncy Castle reports an all-zero X25519 Diffie-Hellman result as a `RuntimeException`, not a checked exception. Catch it in the same place as decrypt failures.
+- Keep logs free of keys, challenges, plaintext and ciphertext. Request-logging libraries can capture the body, so exclude those fields.
 - Register a security provider (such as Bouncy Castle) explicitly if you use it, and do not let it silently replace the default provider.
 - Keep key material in `byte[]` or `char[]` where you can and clear it after use; `String` values linger in memory.
 - Spring Security's text encryptors that rely on a fixed IV are not recommended for queryable text. Do not use them for new data.
