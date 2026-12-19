@@ -16,6 +16,11 @@ This file is an entry point. Pick the library type and read the file named below
 | Pure Dart/Flutter package (no native code) | [flutter-package/directory-structure.md](flutter-package/directory-structure.md) |
 | Flutter plugin (native Android/iOS code) | [flutter-plugin/directory-structure.md](flutter-plugin/directory-structure.md) (placeholder) |
 
+## All libraries
+
+- A library MUST ship its own minimal example that shows how to use its public API.
+- Every public function MUST have a documentation comment (`///`).
+
 ## Flutter plugin only
 
 - Calls from Dart to native code MUST be type safe. Use generated code, such as [Pigeon](https://pub.dev/packages/pigeon), instead of hand-written untyped channel calls.

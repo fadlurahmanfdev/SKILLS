@@ -20,6 +20,11 @@ Status: directory structure is written. API design, binary compatibility and pub
 
 If a task has no file yet, say so. Do not invent rules.
 
+## All libraries
+
+- A library MUST ship its own minimal example that shows how to use its public API.
+- Every public function MUST have a KDoc comment.
+
 ## Tooling guidance
 
 The tooling files are shared with the app skill. Read them, then apply the library differences below.
