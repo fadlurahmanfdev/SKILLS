@@ -4,6 +4,7 @@ Platform reference for cryptography on iOS. The rules live in the practice files
 
 - Practice: [HPKE](../practices/hpke.md)
 - Practice: [AES](../practices/aes.md)
+- Practice: [Ed25519](../practices/ed25519.md)
 
 ## Libraries and APIs
 
@@ -14,7 +15,9 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | AES-GCM | [CryptoKit `AES.GCM`](https://developer.apple.com/documentation/cryptokit/aes/gcm) with `SymmetricKey(size: .bits256)` | `seal(_:using:nonce:authenticating:)` and `open(_:using:authenticating:)` |
 | HPKE | [CryptoKit `HPKE`](https://developer.apple.com/documentation/cryptokit/hpke) | Available from iOS 17. For an earlier target, TODO: confirm [swift-crypto](https://github.com/apple/swift-crypto) HPKE availability and parity before recommending it |
 | Store a symmetric key | Keychain generic password item | See [Storing CryptoKit keys in the Keychain](https://developer.apple.com/documentation/cryptokit/storing-cryptokit-keys-in-the-keychain) |
-| Non-exportable key | [Secure Enclave](https://developer.apple.com/documentation/cryptokit/secureenclave) | P-256 keys only, created inside the enclave. It cannot hold an AES key: use it as a wrapping key |
+| Non-exportable key | [Secure Enclave](https://developer.apple.com/documentation/cryptokit/secureenclave) | P-256 keys only, created inside the enclave. It cannot hold an AES key or an Ed25519 key: use it as a wrapping key |
+| Ed25519 signatures | [CryptoKit `Curve25519.Signing`](https://developer.apple.com/documentation/cryptokit/curve25519) (`PrivateKey`, `PublicKey`) | Sign with `PrivateKey.signature(for:)`, verify with `PublicKey.isValidSignature(_:for:)`. TODO: confirm the minimum iOS version on the reference page |
+| Wrap an Ed25519 seed | Security framework `SecKeyCreateEncryptedData` with a Secure Enclave P-256 key | TODO: confirm the ECIES algorithm constant in the [Security framework docs](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave) before recommending one |
 
 ## AES notes
 
@@ -42,6 +45,22 @@ Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-se
 | Same `info` as the recipient | Constant `Data` per flow, built with `Data(label.utf8)` |
 | Bind `aad` | Pass it in `authenticating:` of `seal` and `open` |
 
+## Ed25519 notes
+
+Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sender) to iOS. This file covers the sender (signer) only; the recipient is on the server.
+
+| Rule | iOS |
+|------|-----|
+| Generate the seed | `Curve25519.Signing.PrivateKey()` uses a secure random source. `rawRepresentation` is the 32-byte seed |
+| Public key comes from the private key | Read `privateKey.publicKey`. Never build a key pair from two separate inputs |
+| Deterministic signing | `signature(for:)` takes only the message. Do not look for a nonce parameter |
+| Sign the exact bytes | Build the signed message as `Data` (length-prefixed fields) and sign that value, not a re-encoded one |
+| Own-signature check | `privateKey.publicKey.isValidSignature(sig, for: data)` right after signing |
+| Validate a recipient or registered public key | Check the length (32 bytes), then `Curve25519.Signing.PublicKey(rawRepresentation:)`, which throws on invalid input |
+| Signature length | A valid signature is 64 bytes. Check it before calling `isValidSignature` |
+| Verification profile | TODO: confirm whether CryptoKit rejects a scalar half not smaller than the group order and small-order points. Until confirmed, check the length and the scalar range yourself before `isValidSignature` |
+| Uniform error | Catch every error from key creation and verification and return one error |
+
 ## Mapping practice rules to iOS
 
 | Rule | iOS feature |
@@ -50,6 +69,8 @@ Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-se
 | One key per purpose | One Keychain item per purpose (distinct account or tag) |
 | Key stays on this device, unlocked only | `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no `kSecAttrSynchronizable` |
 | Gate use on the user | `SecAccessControl` with `.userPresence` or `.biometryCurrentSet` |
+| Wrap the Ed25519 seed (Ed25519) | Encrypt the seed with a Secure Enclave P-256 key and store only the wrapped bytes as a Keychain item. Unwrap only to sign, then release the seed |
+| One key per purpose (Ed25519) | One wrapped seed and one Keychain item per purpose and key ID |
 
 ## Gotchas
 
@@ -59,6 +80,9 @@ Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-se
 - CryptoKit does not count operations per key. The app counts messages and rotates before the limit in the practice.
 - `SealedBox.combined` is `nil` for a non-12-byte nonce. Keep the default nonce size.
 - TODO: confirm in Apple's Keychain documentation how `ThisDeviceOnly` items behave in device backups.
+- Ed25519: the Secure Enclave cannot create or hold Ed25519 keys. Do not try to generate one there; wrap a software seed instead.
+- Ed25519: a wrapped seed is bound to its Secure Enclave key. If that key is lost or invalidated, the seed is unrecoverable: re-register a new public key with the recipient.
+- Ed25519: `PrivateKey` and its `rawRepresentation` cannot be zeroed reliably. Create the key only when signing and drop it at once.
 - Do not log keys, plaintext or ciphertext.
 
 ## Snippet
@@ -76,3 +100,5 @@ let suite = HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, ae
 - [Protecting keys with the Secure Enclave](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave)
 - [RFC 9180: HPKE](https://www.rfc-editor.org/rfc/rfc9180)
 - [NIST SP 800-38D: GCM](https://csrc.nist.gov/pubs/sp/800/38/d/final)
+- [CryptoKit: Curve25519](https://developer.apple.com/documentation/cryptokit/curve25519)
+- [RFC 8032: EdDSA](https://www.rfc-editor.org/rfc/rfc8032.html)

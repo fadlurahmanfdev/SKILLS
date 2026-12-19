@@ -4,6 +4,7 @@ Platform reference for cryptography on Android. The rules live in the practice f
 
 - Practice: [HPKE](../practices/hpke.md)
 - Practice: [AES](../practices/aes.md)
+- Practice: [Ed25519](../practices/ed25519.md)
 
 ## Libraries and APIs
 
@@ -18,6 +19,8 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 
 | AES-GCM with a non-exportable key | Android Keystore with `KeyGenParameterSpec`, and `javax.crypto.Cipher` (`AES/GCM/NoPadding`) | Key: `KeyProperties.KEY_ALGORITHM_AES`, `BLOCK_MODE_GCM`, `ENCRYPTION_PADDING_NONE`, key size 256. |
 | AES-GCM with an exportable key | [Tink AEAD](https://developers.google.com/tink/aead) (AES-GCM) | TODO: confirm the Android artifact, version and minimum SDK before recommending one. |
+| Ed25519 signatures (library) | [Tink digital signatures](https://developers.google.com/tink/digital-signature) (Ed25519, `PublicKeySign`) | TODO: confirm the Android artifact, version, minimum SDK and the Ed25519 key template name before recommending one. |
+| Ed25519 in Android Keystore | `KeyPairGenerator` with `AndroidKeyStore`, digest `NONE` | Platform CTS tests state Keystore Ed25519 from the Android V preview (API level 35): see [`Curve25519Test`](https://android.googlesource.com/platform/cts/+/refs/heads/main/tests/tests/keystore/src/android/keystore/cts/Curve25519Test.java). TODO: confirm the algorithm name and API level on the [`KeyGenParameterSpec`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec) reference before relying on it. Below that level, use the library with a wrapped seed. |
 
 Pick the platform API when `minSdk` allows it, otherwise a library. Record the choice in the app, not here.
 
@@ -48,6 +51,23 @@ Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-se
 | Wipe plaintext | Keep the secret as a `ByteArray` and `fill(0)` it in a `finally` block |
 | No logging | Do not log keys, plaintext or ciphertext. Example apps log them for learning only; remove it before release |
 
+## Ed25519 client notes
+
+Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sender) to Android. This file covers the sender (signer) only; the recipient is on the server.
+
+| Rule | Android |
+|------|---------|
+| Public key comes from the private key | Use the library's key pair or key handle, which derives the public key. Never pass a public key to the sign call |
+| Deterministic signing | Do not set any nonce or random parameter. Call the library's `sign` with the message only |
+| Sign the exact bytes | Build the signed message as a `ByteArray` (length-prefixed fields) and sign that value |
+| Own-signature check | Verify with the matching public key right after signing, for high-value keys |
+| Signature and key length | A signature is 64 bytes and a public key is 32 bytes. Check both before verifying |
+| Verification profile | TODO: confirm whether the chosen library rejects a scalar half not smaller than the group order and small-order points. Until confirmed, check the length and scalar range yourself |
+| Uniform error | Catch `GeneralSecurityException` and every other failure and return one error |
+| Wipe the seed | Keep it as a `ByteArray` and `fill(0)` it in a `finally` block |
+| Encode the payload | `Base64.NO_WRAP` over the bytes |
+| Tink output prefix | A Tink key variant with an output prefix adds bytes to the signature. Use the variant with no prefix, or put the prefix in the contract (TODO: confirm the variant names in the Tink docs) |
+
 ## Mapping practice rules to Android
 
 | Rule | Android feature |
@@ -58,6 +78,9 @@ Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-se
 | Gate use on the user | `setUserAuthenticationRequired(true)` with `BiometricPrompt` |
 | One key per purpose (AES) | One Keystore alias per purpose; Keystore keys cannot be used for derivation |
 | Wrap an exportable data key (AES) | Encrypt it with a Keystore AES key and store only the wrapped bytes |
+| Wrap the Ed25519 seed (Ed25519) | Encrypt the seed with a Keystore AES-GCM key (see the AES rows) and store only the wrapped bytes. Unwrap only to sign, then wipe it |
+| Non-exportable Ed25519 key (Ed25519) | Where the Keystore supports Ed25519 (see the libraries table), generate the key there and skip the wrapping |
+| One key per purpose (Ed25519) | One alias, and one wrapped seed, per purpose and key ID |
 
 ## Gotchas
 
@@ -68,6 +91,9 @@ Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-se
 - AES: the Keystore rejects a caller-supplied IV for encryption while randomized encryption is required (the default). Do not disable it with `setRandomizedEncryptionRequired(false)`.
 - AES: the Keystore does not count operations per key. The app counts messages and rotates before the limit in the practice.
 - AES: Keystore keys are not exportable, so a backup of the data cannot be decrypted after reinstall. See the key-loss rule in the practice.
+- Ed25519: a wrapped seed is lost with its Keystore wrapping key (reinstall, restore, invalidation). Re-register a new public key with the recipient: see the key-loss rule in the practice.
+- Ed25519: do not rely on a crypto provider bundled with the platform for Ed25519. Its version depends on the device and is not under your control.
+- Ed25519: where the Keystore generates the key, the private key cannot be read, and the sign call needs digest `NONE`.
 
 ## Snippet
 
@@ -85,6 +111,8 @@ val parameterSpec = KeyGenParameterSpec
 - [Android Keystore system](https://developer.android.com/privacy-and-security/keystore)
 - [Tink: hybrid encryption](https://developers.google.com/tink/hybrid)
 - [Tink: AEAD](https://developers.google.com/tink/aead)
+- [Tink: digital signatures](https://developers.google.com/tink/digital-signature)
+- [RFC 8032: EdDSA](https://www.rfc-editor.org/rfc/rfc8032.html)
 - [`Cipher`](https://developer.android.com/reference/javax/crypto/Cipher)
 - [`KeyGenParameterSpec`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec)
 - [RFC 9180: HPKE](https://www.rfc-editor.org/rfc/rfc9180)

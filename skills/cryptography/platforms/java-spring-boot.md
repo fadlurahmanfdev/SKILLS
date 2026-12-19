@@ -3,6 +3,7 @@
 Platform reference for cryptography in server-side Java and Spring Boot. The rules live in the practice files; this file only says which libraries and platform features to use.
 
 - Practice: [HPKE](../practices/hpke.md)
+- Practice: [Ed25519](../practices/ed25519.md) (recipient only)
 
 ## Libraries and APIs
 
@@ -13,6 +14,8 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | HPKE (JDK) | `Cipher` with the `HPKE` algorithm name (SunJCE), tracked in [JDK-8325448](https://bugs.openjdk.org/browse/JDK-8325448) | Built on the [KEM API (JEP 452, JDK 21)](https://openjdk.org/jeps/452) and the [KDF API (JEP 510, JDK 25)](https://openjdk.org/jeps/510). TODO: confirm the JDK release that ships the HPKE cipher in the JDK release notes before recommending it. |
 | HPKE (library) | [Bouncy Castle `org.bouncycastle.crypto.hpke`](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/hpke/HPKE.html) | Use when the project's JDK has no HPKE cipher. Check the Javadoc that matches the version you depend on. |
 | Symmetric encryption helpers | [Spring Security Crypto](https://docs.spring.io/spring-security/reference/7.0.2/features/integrations/cryptography.html) | `AesGcmBytesEncryptor` is the authenticated option. Avoid the CBC encryptor, which is not authenticated. |
+| Ed25519 verify (JDK) | `Signature` and `KeyFactory` with the `Ed25519` algorithm, `EdECPublicKeySpec`, `NamedParameterSpec.ED25519` | Added by [JEP 339](https://openjdk.org/jeps/339) (JDK 15). TODO: confirm in the JDK Javadoc, and confirm whether verification rejects a scalar half not smaller than the group order and small-order points |
+| Ed25519 verify (library) | [Bouncy Castle `Ed25519Signer`](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/signers/Ed25519Signer.html) | Use when the project's JDK is older than 15. TODO: confirm the strictness of the version you depend on |
 | Key custody | Secrets manager, KMS or HSM | TODO: add official links for the target environment. Do not keep private keys in `application.yml` or in source control. |
 
 Pick the JDK API when the project's Java version allows it, otherwise the library. Record the choice in the app, not here.
@@ -41,6 +44,39 @@ Maps the steps in [the verify flow](../practices/hpke.md#verify-flow-recipient) 
 | One uniform error | Catch `InvalidCipherTextException` and `RuntimeException` around `open` and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |
 | Compare secrets | `MessageDigest.isEqual` on bytes, or a password hash verifier |
 
+## Ed25519 verification on the server
+
+This server is the recipient (verifier). It holds registered public keys and verifies; the sender (signer) is a client app. Maps the steps in [the verify flow](../practices/ed25519.md#verify-flow-recipient), [flow A](../practices/ed25519.md#flow-a-challenge-response-proof-of-key-possession) and [flow B](../practices/ed25519.md#flow-b-signed-payload) to Spring Boot and Java.
+
+| Step | Spring Boot / Java |
+|------|--------------------|
+| Check the payload | Decode Base64, then check the signature is 64 bytes, the key is 32 bytes and the body is within the size limit, before any crypto call |
+| Load the registered key | Repository lookup by identifier and key ID. Require status active. An unknown, revoked or retired key ends in the uniform error |
+| Consume the challenge | Same atomic update as the HPKE row: a JPA `@Modifying` update that returns the row count, and continue only when it is `1`. Consume even if verification fails. See [HPKE verification on the server](#hpke-verification-on-the-server) |
+| Check freshness and replay | Compare `Instant.now()` with the expiry after consuming. For signed payloads, insert the message ID under a unique constraint, or into a cache with a TTL, and treat a duplicate as a replay |
+| Clean up | Delete expired challenge rows and message IDs in a `@Scheduled` job |
+| Rebuild the signed message | Build the bytes in one shared method from server state (label, key ID, identifier, challenge, timestamp) and the request body. Never take the label, challenge or identifier from request fields that the sender chose |
+| Verify | Create a new `Signature` per call (it is not thread-safe), `initVerify` with the registered key, `update` with the rebuilt bytes, then `verify` with the 64-byte signature |
+| Use the content | Call the service method only after `verify` returns true, so the signed content never reaches business code earlier |
+| One uniform error | Catch `SignatureException`, `InvalidKeyException`, `IllegalArgumentException` and `RuntimeException` around the checks and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |
+
+## Ed25519 public key registry
+
+| Rule | Spring Boot / Java |
+|------|--------------------|
+| Store the raw public key | Keep the 32-byte key in a `byte[]` column with key ID, owner, status and created-at. TODO: confirm in the JDK docs how to convert between the raw 32 bytes and an `EdECPublicKey` before writing this code |
+| Authenticated enrollment | Allow registration only on an authenticated endpoint, so the owner comes from the session and not from the request body |
+| Proof of possession | Create a challenge, require a signature over it from the new key, and persist the key only after it verifies |
+| Rotation and revocation | Allow several active keys per owner. Revoking sets a status, it does not delete the row, so old signatures stay explainable |
+| Never overwrite a key | A new public key for an existing owner is a new row and a new enrollment |
+
+## Server-held signing keys
+
+Use this only if the server must sign something itself, such as a signed response. It is not the client flow.
+
+- Keep the private key in a KMS or HSM, loaded through a `@Configuration` bean. Never keep it in `application.yml` or in source control.
+- TODO: confirm that the target KMS or HSM supports Ed25519 before recommending one. If it does not, say so and ask the user how to proceed.
+
 ## Gotchas
 
 - Bouncy Castle reports an all-zero X25519 Diffie-Hellman result as a `RuntimeException`, not a checked exception. Catch it in the same place as decrypt failures.
@@ -49,9 +85,16 @@ Maps the steps in [the verify flow](../practices/hpke.md#verify-flow-recipient) 
 - Keep key material in `byte[]` or `char[]` where you can and clear it after use; `String` values linger in memory.
 - Spring Security's text encryptors that rely on a fixed IV are not recommended for queryable text. Do not use them for new data.
 - Rotating a key needs a key-ID stored with each ciphertext, or old data becomes undecryptable.
+- Ed25519: do not log signatures, challenges or message bodies. Request-logging libraries can capture the body, so exclude those fields.
+- Ed25519: never use signature bytes as a cache key or a deduplication key. Use the message ID.
+- Ed25519: if Bouncy Castle is registered as a provider, keep the provider choice explicit when you create the `Signature`, so the verification behaviour does not change with provider order.
+- Ed25519: a valid signature is not authorization. Check that the signer may perform the action after `verify` succeeds.
 
 ## References
 
+- [JEP 339: Edwards-Curve Digital Signature Algorithm (EdDSA)](https://openjdk.org/jeps/339)
+- [Bouncy Castle `Ed25519Signer` Javadoc](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/signers/Ed25519Signer.html)
+- [RFC 8032: EdDSA](https://www.rfc-editor.org/rfc/rfc8032.html)
 - [JEP 452: Key Encapsulation Mechanism API](https://openjdk.org/jeps/452)
 - [JEP 510: Key Derivation Function API](https://openjdk.org/jeps/510)
 - [JDK-8325448: Hybrid Public Key Encryption](https://bugs.openjdk.org/browse/JDK-8325448)
