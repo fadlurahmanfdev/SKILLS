@@ -20,6 +20,7 @@ npx skills add fadlurahmanfdev/skills --skill flutter-library
 npx skills add fadlurahmanfdev/skills --skill cryptography
 npx skills add fadlurahmanfdev/skills --skill kotlin-app
 npx skills add fadlurahmanfdev/skills --skill kotlin-library
+npx skills add fadlurahmanfdev/skills --skill swift-package
 npx skills add fadlurahmanfdev/skills --skill ux-skills
 npx skills add fadlurahmanfdev/skills --skill digital-credentials
 
@@ -83,11 +84,13 @@ skills/
 │   └── monorepo-android/    # legacy layout, pending migration
 ├── flutter/
 │   ├── flutter-apps/
-│   ├── flutter-library/     # flutter-package/ (written), flutter-plugin/ (placeholder)
+│   ├── flutter-library/     # flutter-package/ and flutter-plugin/ (written)
 │   └── multi-repo-flutter/
 ├── kotlin/
 │   ├── kotlin-app/          # legacy layout, has practices/
 │   └── kotlin-library/      # legacy layout, has practices/
+├── swift/
+│   └── swift-package/       # legacy layout, has practices/
 └── digital-credentials/
     └── digital-credentials/
 ```
@@ -106,7 +109,8 @@ skills/
 | `flutter-apps` | flutter | stub (internal) |
 | `kotlin-app` | kotlin | tooling guidance written (internal) |
 | `kotlin-library` | kotlin | directory structure written (internal) |
-| `flutter-library` | flutter | package structure written, plugin placeholder (internal) |
+| `flutter-library` | flutter | package and plugin structure written (internal) |
+| `swift-package` | swift | directory structure written (internal) |
 | `cryptography` | (flat) | in progress |
 | `ux-skills` | (flat) | in progress |
 | `digital-credentials` | digital-credentials | stub (internal) |

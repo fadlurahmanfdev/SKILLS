@@ -14,7 +14,7 @@ This file is an entry point. Pick the library type and read the file named below
 | Library type | Read |
 |--------------|------|
 | Pure Dart/Flutter package (no native code) | [flutter-package/directory-structure.md](flutter-package/directory-structure.md) |
-| Flutter plugin (native Android/iOS code) | [flutter-plugin/directory-structure.md](flutter-plugin/directory-structure.md) (placeholder) |
+| Flutter plugin (native Android/iOS code) | [flutter-plugin/directory-structure.md](flutter-plugin/directory-structure.md) |
 
 ## All libraries
 
