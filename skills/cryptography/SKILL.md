@@ -2,9 +2,10 @@
 name: cryptography
 description: >-
   Guides applied cryptography in mobile apps: best practices for a scheme
-  (currently HPKE, AES and Ed25519 signatures) plus platform notes for Android/Kotlin, iOS/Swift, Flutter
-  and Java/Spring Boot. Use when implementing, generating keys for, or reviewing
-  encryption, key storage or key exchange code.
+  (currently HPKE, AES, Ed25519 signatures and RSA) plus platform notes for
+  Android/Kotlin, iOS/Swift, Flutter and Java/Spring Boot. Use when implementing,
+  generating keys for, or reviewing encryption, signing, key storage or key
+  exchange code.
 ---
 
 # Cryptography
@@ -24,6 +25,7 @@ This file is an entry point. Pick the task and the platform, then read the files
 | Public-key encryption / HPKE | [practices/hpke.md](practices/hpke.md) |
 | Symmetric encryption / AES | [practices/aes.md](practices/aes.md) |
 | Digital signatures / Ed25519 | [practices/ed25519.md](practices/ed25519.md) |
+| RSA key transport (OAEP) and signatures (PSS), when RSA is required | [practices/rsa.md](practices/rsa.md) |
 
 More practices are added over time as files in `practices/`.
 
@@ -34,4 +36,4 @@ More practices are added over time as files in `practices/`.
 | Android / Kotlin | [platforms/kotlin.md](platforms/kotlin.md) |
 | iOS / Swift | [platforms/swift.md](platforms/swift.md) |
 | Flutter / Dart | [platforms/flutter.md](platforms/flutter.md) (also read the Kotlin and Swift files it links to) |
-| Java / Spring Boot | [platforms/java-spring-boot.md](platforms/java-spring-boot.md) (server side; for Ed25519 it covers the verifier only) |
+| Java / Spring Boot | [platforms/java-spring-boot.md](platforms/java-spring-boot.md) (server side; for Ed25519 and RSA it covers the recipient only: decrypt and verify) |

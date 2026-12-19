@@ -5,6 +5,7 @@ Platform reference for cryptography on Android. The rules live in the practice f
 - Practice: [HPKE](../practices/hpke.md)
 - Practice: [AES](../practices/aes.md)
 - Practice: [Ed25519](../practices/ed25519.md)
+- Practice: [RSA](../practices/rsa.md)
 
 ## Libraries and APIs
 
@@ -21,6 +22,9 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | AES-GCM with an exportable key | [Tink AEAD](https://developers.google.com/tink/aead) (AES-GCM) | TODO: confirm the Android artifact, version and minimum SDK before recommending one. |
 | Ed25519 signatures (library) | [Tink digital signatures](https://developers.google.com/tink/digital-signature) (Ed25519, `PublicKeySign`) | TODO: confirm the Android artifact, version, minimum SDK and the Ed25519 key template name before recommending one. |
 | Ed25519 in Android Keystore | `KeyPairGenerator` with `AndroidKeyStore`, digest `NONE` | Platform CTS tests state Keystore Ed25519 from the Android V preview (API level 35): see [`Curve25519Test`](https://android.googlesource.com/platform/cts/+/refs/heads/main/tests/tests/keystore/src/android/keystore/cts/Curve25519Test.java). TODO: confirm the algorithm name and API level on the [`KeyGenParameterSpec`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec) reference before relying on it. Below that level, use the library with a wrapped seed. |
+
+| RSA with a Keystore key | Android Keystore with `KeyGenParameterSpec`, `KeyPairGenerator` (`KEY_ALGORITHM_RSA`), `Cipher` and `Signature` | Non-exportable. See [RSA notes](#rsa-client-notes) for the two key types |
+| RSA with a software key | JCA `KeyPairGenerator` (`RSA`), `Cipher` and `Signature` from the app, or Tink | The private key is exportable, so it MUST be wrapped. TODO: confirm Tink RSA-OAEP support and the Android artifact before recommending it |
 
 Pick the platform API when `minSdk` allows it, otherwise a library. Record the choice in the app, not here.
 
@@ -68,6 +72,47 @@ Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sende
 | Encode the payload | `Base64.NO_WRAP` over the bytes |
 | Tink output prefix | A Tink key variant with an output prefix adds bytes to the signature. Use the variant with no prefix, or put the prefix in the contract (TODO: confirm the variant names in the Tink docs) |
 
+## RSA client notes
+
+Maps the sender rules in [the RSA practice](../practices/rsa.md) to Android: encrypt to the server public key, and sign with a key held on the device. The recipient (decrypt and verify) is on the server.
+
+### Two key types
+
+| | Keystore key (preferred) | Software key |
+|---|---|---|
+| Where the private key lives | Inside the Keystore (TEE, or StrongBox). Non-exportable | In app memory when used. Stored only as wrapped bytes |
+| Create | `KeyPairGenerator.getInstance(KEY_ALGORITHM_RSA, "AndroidKeyStore")` with `KeyGenParameterSpec` | `KeyPairGenerator.getInstance("RSA")` with a 3072-bit size |
+| Parameters | Key size 3072, `setDigests(DIGEST_SHA256)`, `ENCRYPTION_PADDING_RSA_OAEP` for a decryption key, `SIGNATURE_PADDING_RSA_PSS` for a signing key, one alias per purpose | Export the private key as PKCS#8 bytes |
+| Protect at rest | The Keystore | Encrypt the PKCS#8 bytes with a Keystore AES-GCM key (see the AES rows) and store only the wrapped bytes. Unwrap only to use, then `fill(0)` |
+| Use when | The Keystore can make the key at the size and scheme you need | The Keystore cannot make it (size or scheme), or the key must be exportable |
+| Assurance | Higher: the key never enters app memory | Lower: the key is plain data while in use |
+
+### Size fallback
+
+Follows [the key size order in the practice](../practices/rsa.md#key-size-and-fallback). Try each step; move on when generation throws or the result is not the size you asked for.
+
+| Step | Android |
+|------|---------|
+| 1. Hardware 3072 | Keystore with `setIsStrongBoxBacked(true)` when `FEATURE_STRONGBOX_KEYSTORE` is present, then without the flag (TEE) |
+| 2. Hardware 2048, or software 3072 | Keystore at 2048, or a software 3072 key. The contract chooses |
+| 3. Software 2048 | JCA key pair, wrapped |
+| Record the result | Read the key size from the public key. Read the security level from `KeyInfo` (`KeyFactory.getInstance(...).getKeySpec(key, KeyInfo::class.java)`). Send both at enrollment |
+
+TODO: confirm on the official reference which Keystore tiers (StrongBox, TEE) limit RSA to 2048 bits and the largest size the Keystore accepts.
+
+### Sender rules
+
+| Rule | Android |
+|------|---------|
+| Validate the recipient public key | Decode with `KeyFactory.getInstance("RSA")` and `X509EncodedKeySpec`, then check the modulus `bitLength` is 2048 to 4096 and the exponent is 65537 |
+| Wrap the symmetric key | `Cipher.getInstance("RSA/ECB/OAEPPadding")` with an explicit `OAEPParameterSpec` (SHA-256, MGF1, the MGF1 digest from the contract, `PSource.PSpecified.DEFAULT`). Never use the default spec |
+| Do not encrypt data directly | Wrap a 32-byte AES key only. Check the input is within the OAEP limit first |
+| Sign | `Signature.getInstance("RSASSA-PSS")` with an explicit `PSSParameterSpec`. TODO: confirm the PSS parameters and salt length the Keystore accepts on the [`KeyGenParameterSpec`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec) reference |
+| Gate use on the user | `setUserAuthenticationRequired(true)` with `BiometricPrompt`, then use the key in the `CryptoObject` |
+| Uniform error | Catch `GeneralSecurityException` and every other failure and return one error |
+| Wipe | `fill(0)` the symmetric key, the plaintext and any unwrapped PKCS#8 bytes in `finally` |
+| Encode the payload | `Base64.NO_WRAP` over the bytes |
+
 ## Mapping practice rules to Android
 
 | Rule | Android feature |
@@ -81,6 +126,8 @@ Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sende
 | Wrap the Ed25519 seed (Ed25519) | Encrypt the seed with a Keystore AES-GCM key (see the AES rows) and store only the wrapped bytes. Unwrap only to sign, then wipe it |
 | Non-exportable Ed25519 key (Ed25519) | Where the Keystore supports Ed25519 (see the libraries table), generate the key there and skip the wrapping |
 | One key per purpose (Ed25519) | One alias, and one wrapped seed, per purpose and key ID |
+| Separate encryption and signing keys (RSA) | Two aliases: one with OAEP padding and one with PSS padding. A Keystore key is bound to the purposes and padding it was created with |
+| Wrap a software RSA key (RSA) | Same as the Ed25519 seed: encrypt the PKCS#8 bytes with a Keystore AES-GCM key and store only the wrapped bytes |
 
 ## Gotchas
 
@@ -94,6 +141,10 @@ Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sende
 - Ed25519: a wrapped seed is lost with its Keystore wrapping key (reinstall, restore, invalidation). Re-register a new public key with the recipient: see the key-loss rule in the practice.
 - Ed25519: do not rely on a crypto provider bundled with the platform for Ed25519. Its version depends on the device and is not under your control.
 - Ed25519: where the Keystore generates the key, the private key cannot be read, and the sign call needs digest `NONE`.
+- RSA, interop: the Keystore uses SHA-1 as the OAEP **MGF1 digest** by default, even when the OAEP digest is SHA-256. The server must use the same pair, or the app must set the MGF1 digest where the API allows it. The [Android cryptography guide](https://developer.android.com/privacy-and-security/cryptography) describes this difference. An Android change adds a setter for MGF1 digests behind a feature flag; TODO: confirm the API level before relying on it. Record the real pair in the contract and see [the matching server row](java-spring-boot.md#rsa-decryption-and-verification-on-the-server).
+- RSA: key generation can take seconds. Run it off the main thread, once, before the first use.
+- RSA: do not create a Keystore RSA key with PKCS#1 v1.5 padding for new code. Allow only OAEP for decryption keys and PSS for signing keys.
+- RSA: a software key is lost with its Keystore wrapping key (reinstall, restore, invalidation). Re-provision a new key and re-enroll the public key.
 
 ## Snippet
 
@@ -113,6 +164,8 @@ val parameterSpec = KeyGenParameterSpec
 - [Tink: AEAD](https://developers.google.com/tink/aead)
 - [Tink: digital signatures](https://developers.google.com/tink/digital-signature)
 - [RFC 8032: EdDSA](https://www.rfc-editor.org/rfc/rfc8032.html)
+- [RFC 8017: PKCS #1 v2.2](https://www.rfc-editor.org/rfc/rfc8017.html)
+- [Android cryptography](https://developer.android.com/privacy-and-security/cryptography)
 - [`Cipher`](https://developer.android.com/reference/javax/crypto/Cipher)
 - [`KeyGenParameterSpec`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec)
 - [RFC 9180: HPKE](https://www.rfc-editor.org/rfc/rfc9180)

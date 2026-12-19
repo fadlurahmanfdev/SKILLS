@@ -4,6 +4,7 @@ Platform reference for cryptography in server-side Java and Spring Boot. The rul
 
 - Practice: [HPKE](../practices/hpke.md)
 - Practice: [Ed25519](../practices/ed25519.md) (recipient only)
+- Practice: [RSA](../practices/rsa.md) (recipient only)
 
 ## Libraries and APIs
 
@@ -16,6 +17,8 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | Symmetric encryption helpers | [Spring Security Crypto](https://docs.spring.io/spring-security/reference/7.0.2/features/integrations/cryptography.html) | `AesGcmBytesEncryptor` is the authenticated option. Avoid the CBC encryptor, which is not authenticated. |
 | Ed25519 verify (JDK) | `Signature` and `KeyFactory` with the `Ed25519` algorithm, `EdECPublicKeySpec`, `NamedParameterSpec.ED25519` | Added by [JEP 339](https://openjdk.org/jeps/339) (JDK 15). TODO: confirm in the JDK Javadoc, and confirm whether verification rejects a scalar half not smaller than the group order and small-order points |
 | Ed25519 verify (library) | [Bouncy Castle `Ed25519Signer`](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/signers/Ed25519Signer.html) | Use when the project's JDK is older than 15. TODO: confirm the strictness of the version you depend on |
+| RSA decrypt and verify (JDK) | `Cipher` (`RSA/ECB/OAEPPadding`) with an explicit `OAEPParameterSpec`, and `Signature` (`RSASSA-PSS`) with an explicit `PSSParameterSpec` | Always pass the spec. `OAEPWithSHA-256AndMGF1Padding` and `OAEPParameterSpec.DEFAULT` use SHA-1 for MGF1 (see [JDK-8022669](https://bugs.openjdk.org/browse/JDK-8022669) and [JDK-8284919](https://bugs.openjdk.org/browse/JDK-8284919)). TODO: confirm the `PSSParameterSpec` argument order and salt length in the JDK Javadoc |
+| RSA (library) | Bouncy Castle (`RSAEngine` with `OAEPEncoding`, `PSSSigner`) | Use when the JDK path is not enough. TODO: confirm the class names and constructor arguments against the Javadoc that matches your version |
 | Key custody | Secrets manager, KMS or HSM | TODO: add official links for the target environment. Do not keep private keys in `application.yml` or in source control. |
 
 Pick the JDK API when the project's Java version allows it, otherwise the library. Record the choice in the app, not here.
@@ -70,6 +73,55 @@ This server is the recipient (verifier). It holds registered public keys and ver
 | Rotation and revocation | Allow several active keys per owner. Revoking sets a status, it does not delete the row, so old signatures stay explainable |
 | Never overwrite a key | A new public key for an existing owner is a new row and a new enrollment |
 
+## RSA decryption and verification on the server
+
+This server is the recipient. It **decrypts** wrapped keys and **verifies** signatures. It never encrypts to a client, never signs client-facing data, and never creates keys for a client. The sender is the Android, iOS or Flutter app. Maps [the RSA decrypt flow](../practices/rsa.md#decrypt-flow-recipient) and the verify rules in [the RSA practice](../practices/rsa.md#sign-and-verify) to Spring Boot and Java.
+
+### Decrypt
+
+| Step | Spring Boot / Java |
+|------|--------------------|
+| Check the payload | Decode Base64, check the version, and check the wrapped key is exactly the modulus length before any crypto call |
+| Load the private key | By key ID from a KMS, HSM or secret store, through a `@Configuration` bean. An unknown or retired key ends in the uniform error. Never `application.yml` or source |
+| Unwrap | `Cipher` `RSA/ECB/OAEPPadding` in decrypt mode with an explicit `OAEPParameterSpec` set to the digest and MGF1 pair in the contract. Create a new `Cipher` per call. Never `PKCS1Padding` |
+| Check the unwrapped key | It MUST be exactly 32 bytes. Treat any other length as a failure with the same error |
+| Decrypt the data | AES-GCM with the unwrapped key and the same `aad`, as in [the AES practice](../practices/aes.md#decrypt-flow-recipient) (TODO: there is no Java AES section yet; use JCA `AES/GCM/NoPadding`) |
+| One uniform error | Catch `BadPaddingException`, `IllegalBlockSizeException`, `GeneralSecurityException` and `RuntimeException` around the whole sequence, and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |
+| Do not leak timing | Do the same work on every failure path where you can. Do not return early on a padding error before the AES step. Do not add a log line that names the failing step |
+| Rate limit | A rate limiter per source (for example in a filter) on the decrypt endpoint, and an alert on repeated failures |
+| Wipe | Clear the unwrapped key `byte[]` and the plaintext after use |
+
+### MGF1 interop (high priority)
+
+| Rule | Spring Boot / Java |
+|------|--------------------|
+| App may use SHA-1 for MGF1 | The Android Keystore uses SHA-1 as the OAEP MGF1 digest by default, while the OAEP digest is SHA-256. See [the Android gotcha](kotlin.md#gotchas) |
+| Match the contract | Build `OAEPParameterSpec("SHA-256", "MGF1", <MGF1ParameterSpec from the contract>, PSource.PSpecified.DEFAULT)`. Do not guess, and do not use `OAEPParameterSpec.DEFAULT` |
+| Test it | Decrypt a payload made by a real Android Keystore key and an iOS key before release. A mismatch shows as a padding failure on every message |
+
+### Verify
+
+| Step | Spring Boot / Java |
+|------|--------------------|
+| Load the registered key | Repository lookup by identifier and key ID, status active. Unknown, revoked or retired fails with the uniform error |
+| Check the key | Decode with `KeyFactory` and `X509EncodedKeySpec`. Require the modulus `bitLength()` in 2048 to 4096 and the exponent 65537. Check this at enrollment and again on load |
+| Check the signature | Its length MUST equal the modulus length, in bytes, before `verify` |
+| Rebuild the message | From server state, as in [the Ed25519 verify table](#ed25519-verification-on-the-server). Never from fields the sender chose |
+| Verify | New `Signature` per call (not thread-safe): `RSASSA-PSS`, `setParameter` with the `PSSParameterSpec` from the contract, `initVerify`, `update`, `verify` |
+| Challenge and replay | Atomic consume, freshness and message-ID store as in [the HPKE](#hpke-verification-on-the-server) and [Ed25519](#ed25519-verification-on-the-server) tables |
+| Legacy peer | PKCS#1 v1.5 verification only when the contract names that peer, behind its own method and name. It never signs |
+| Use the content | Only after `verify` returns true |
+
+### Registry and key custody
+
+| Rule | Spring Boot / Java |
+|------|--------------------|
+| Store the public key | X.509 encoded bytes, with key ID, owner, status, key size, protection level (reported at enrollment) and created-at |
+| Enrollment | Authenticated session, then proof of possession: the new key signs an enrollment challenge before it is stored (see [public key registration](../practices/ed25519.md#public-key-registration)) |
+| Reject small keys | A key below 2048 bits is rejected at enrollment. Keep 2048 keys from the fallback only if the contract allows them |
+| Decrypt key custody | KMS or HSM. TODO: confirm that the target service supports an RSA 3072 key with OAEP SHA-256 and the MGF1 hash you need before recommending one |
+| Rotation | New key ID encrypts; the old key only decrypts until retired, then is destroyed |
+
 ## Server-held signing keys
 
 Use this only if the server must sign something itself, such as a signed response. It is not the client flow.
@@ -88,10 +140,17 @@ Use this only if the server must sign something itself, such as a signed respons
 - Ed25519: do not log signatures, challenges or message bodies. Request-logging libraries can capture the body, so exclude those fields.
 - Ed25519: never use signature bytes as a cache key or a deduplication key. Use the message ID.
 - Ed25519: if Bouncy Castle is registered as a provider, keep the provider choice explicit when you create the `Signature`, so the verification behaviour does not change with provider order.
+- RSA: never use `OAEPWithSHA-256AndMGF1Padding` or `OAEPParameterSpec.DEFAULT` alone. Both leave MGF1 on SHA-1 and break interop silently.
+- RSA: decryption is the oracle boundary. Keep the response body, status and, where you can, the time the same for every failure.
+- RSA: do not log wrapped keys, unwrapped keys, signatures or plaintext. Request-logging libraries can capture the body.
+- RSA: PSS signatures are randomized. Do not use signature bytes as a cache or deduplication key.
 - Ed25519: a valid signature is not authorization. Check that the signer may perform the action after `verify` succeeds.
 
 ## References
 
+- [RFC 8017: PKCS #1 v2.2](https://www.rfc-editor.org/rfc/rfc8017.html)
+- [`OAEPParameterSpec`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/javax/crypto/spec/OAEPParameterSpec.html)
+- [`PSSParameterSpec`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/spec/PSSParameterSpec.html)
 - [JEP 339: Edwards-Curve Digital Signature Algorithm (EdDSA)](https://openjdk.org/jeps/339)
 - [Bouncy Castle `Ed25519Signer` Javadoc](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/signers/Ed25519Signer.html)
 - [RFC 8032: EdDSA](https://www.rfc-editor.org/rfc/rfc8032.html)
