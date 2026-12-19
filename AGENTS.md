@@ -33,10 +33,11 @@ Every folder is optional. A small skill MAY hold all its content directly in `SK
 Best practices that stay true in any language.
 
 - Content: do's and don'ts, flows, checklists, and sequence diagrams (Mermaid).
-- MUST NOT name a programming language, library, class, method or exception.
+- In a skill that spans several platforms, a practice MUST NOT name a programming language, library, class, method or exception.
 - The one exception: a closing "Platform implementations" list of links to `../platforms/` files. Link labels may name the platform; the body may not.
+- In a skill that targets one platform (for example a Kotlin skill), do not create `platforms/`. A practice MAY name that platform's tools and hold their configuration, as an "Options" section with one subsection per tool, after the tool-neutral rules.
 - MUST NOT reference example projects or their names. Use neutral placeholders such as `<app>/v1/<flow>`.
-- Test: if the app were rewritten in another language, the file would still be correct.
+- Test (multi-platform skills): if the app were rewritten in another language, the file would still be correct.
 - One file per topic or scheme. Do not create practices the user did not ask for.
 
 ### `platforms/`
@@ -62,7 +63,7 @@ Material specific to one platform.
 
 - [ ] Folder name equals frontmatter `name`
 - [ ] If the skill has `practices/` or `platforms/`, `SKILL.md` only routes and every file it names exists
-- [ ] `practices/` mentions no language, library or platform API
+- [ ] In multi-platform skills, `practices/` mentions no language, library or platform API
 - [ ] `platforms/` files link to their practices and to official docs
 - [ ] Every relative link resolves
 - [ ] No vendor-specific wording in skill content
