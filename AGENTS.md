@@ -17,7 +17,8 @@ skills/<skill-name>/
 ├── practices/        # what to do, independent of any language or platform
 │   └── <topic>.md
 ├── contracts/        # what an app defines around a scheme, owned by the app and not by a library
-│   └── <topic>.md
+│   ├── <topic>.md    # one per scheme, named like its practice file
+│   └── <shared>.md   # scheme-neutral rules that several schemes use (payload, challenge, signed message, key registry)
 └── platforms/        # how to do it on one platform
     └── <platform>.md
 ```
@@ -34,7 +35,7 @@ Every folder is optional. A small skill MAY hold all its content directly in `SK
 
 Best practices that stay true in any language.
 
-- Content: do's and don'ts, flows, checklists, and sequence diagrams (Mermaid).
+- Content: do's and don'ts, flows, checklists, and sequence diagrams (Mermaid). In a skill that has `contracts/`, the flows between the parties of an app belong there, and a practice keeps only the steps of the primitive itself.
 - In a skill that spans several platforms, a practice MUST NOT name a programming language, library, class, method or exception.
 - The one exception: a closing "Platform implementations" list of links to `../platforms/` files. Link labels may name the platform; the body may not.
 - In a skill that targets one platform (for example a Kotlin skill), do not create `platforms/`. A practice MAY name that platform's tools and hold their configuration, as an "Options" section with one subsection per tool, after the tool-neutral rules.
@@ -46,11 +47,32 @@ Best practices that stay true in any language.
 
 What the parties of one app agree on around a scheme: labels, key IDs, identifiers, message and `aad` layouts, payload formats, challenge and replay flows, key registration. A library does not own any of it.
 
-- MUST NOT mix a contract rule into a `practices/` file, or a cryptographic rule into a `contracts/` file. Link between them instead.
+- MUST NOT mix a contract rule into a `practices/` file, or a rule about the primitive or the key into a `contracts/` file. Link between them instead. See [Practice or contract?](#practice-or-contract).
 - A practice that needs context bytes says the caller supplies them and links to the contract file. It MUST NOT say what they contain.
 - A library built from a practice MUST use the caller's bytes (message, `aad`, `info`, salt) unchanged. It MUST NOT add a label, a key ID, a version or a layout of its own.
 - Same rules as `practices/`: no language, library, class or method names, no example project names, neutral placeholders such as `<app>/v1/<flow>`.
-- One file per scheme, named like its practice file. Open with a statement that the contract belongs to the app, then a "Decisions to write down" list and a checklist.
+- One file per scheme, named like its practice file. Rules that several schemes use go in one shared file named for the topic. A scheme contract links to a shared file and MUST NOT borrow flows or rules from another scheme's contract. A scheme that carries another scheme's payload (RSA key transport with an AES payload) MAY link to that contract for the payload only.
+- A scheme contract has three parts, in this order:
+  1. A statement that the contract belongs to the app.
+  2. "Decisions to write down": a table with the columns `Decision`, `Example (non-normative)` and `Constraint from the practice`. The last column links to the practice rule that limits the app's choice.
+  3. "Design rules": the universal rules for the bytes and flows the caller builds, then a checklist.
+- Examples in a contract are illustrations. Mark them non-normative, because each app chooses its own values.
+
+### Practice or contract?
+
+| Kind | Question it answers | Who can enforce it | Lives in |
+|------|---------------------|--------------------|----------|
+| Best practice | How do I use the primitive and its keys safely? (suite, key size, nonce, key validation, key storage, errors) | A library, without knowing the app | `practices/` |
+| Contract design rule | How must an app build the bytes and flows around the primitive? (length-prefixed fields, one label per flow, rebuild from own state, consume a challenge atomically) | Only the caller | `contracts/`, "Design rules" |
+| Contract value | Which concrete bytes and numbers did this app choose? (label string, field order, key ID width, freshness window, size limits) | Only the app | The app's own repository. A contract lists it as a decision and gives a non-normative example |
+
+Sort a rule with these questions, in order:
+
+1. Is it about the primitive or the key, and could a library check it without knowing the app? It is a practice.
+2. Is it a universal rule about the bytes or the flow the caller builds? It is a contract design rule.
+3. Is it a concrete value the app picks? It is a contract value: write it as a decision with an example, never as a rule.
+
+A practice never says what goes inside `aad`, `info` or the signed bytes. A contract never says how to choose a nonce, validate a key or pick a curve.
 
 ### `platforms/`
 
@@ -76,7 +98,9 @@ Material specific to one platform.
 - [ ] Folder name equals frontmatter `name`
 - [ ] If the skill has `practices/` or `platforms/`, `SKILL.md` only routes and every file it names exists
 - [ ] In multi-platform skills, `practices/` and `contracts/` mention no language, library or platform API
-- [ ] `practices/` holds no contract rule (label, key ID, identifier, layout, flow) and `contracts/` holds no cryptographic rule
+- [ ] `practices/` holds no contract rule (label, key ID, identifier, layout, flow) and `contracts/` holds no rule about the primitive or the key (suite, nonce, validation, storage)
+- [ ] No contract borrows flows or rules from another scheme's contract: shared rules live in a shared file
+- [ ] Every contract example is marked non-normative
 - [ ] `platforms/` files link to their practices and to official docs
 - [ ] Every relative link resolves
 - [ ] No vendor-specific wording in skill content

@@ -38,7 +38,7 @@ A library SHOULD return and accept this form without adding a version or a label
 - MUST reject an input shorter than `enc` + tag before opening.
 - MUST wipe plaintext buffers after use, where the platform allows it.
 
-`info` and `aad` are authenticated, not encrypted (RFC 9180, Section 8.1). With a single-shot API, everything can go in `info` and `aad` can be empty. What goes in them is the [contract's](../contracts/hpke.md#binding-with-info-and-aad) decision.
+`info` and `aad` are authenticated, not encrypted (RFC 9180, Section 8.1). What goes in them is the [contract's](../contracts/hpke.md#binding-with-info-and-aad) decision.
 
 ## What HPKE does not give you
 

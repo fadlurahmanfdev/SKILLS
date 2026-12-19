@@ -81,15 +81,16 @@ Each of these is the caller's job. The [contract](../contracts/aes.md) says how.
 | Property | Consequence |
 |----------|-------------|
 | No sender identity | Anyone with the key can create a valid message. Use a key per party, or sign |
-| No replay protection | The caller adds a message ID or counter to `aad` and rejects repeats |
-| No ordering or completeness | The caller adds a sequence number to `aad` |
+| No replay protection | The caller defines a replay rule and rejects repeats |
+| No ordering or completeness | The caller defines an ordering rule and rejects gaps and repeats |
 | No length hiding | Pad when length is sensitive |
 
 ## Large data and streams
 
 - MUST NOT encrypt a large file as one message (GCM is limited to about 64 GiB per message).
-- Split into chunks, each with its own nonce, and bind the chunk index and a final-chunk flag into `aad`.
+- Split into chunks, each with its own nonce.
 - Use a vetted streaming construction instead of building your own.
+- How chunks are ordered and how the last chunk is marked is the app's [contract](../contracts/aes.md#large-data-and-chunking).
 
 ## Errors
 
@@ -107,7 +108,7 @@ Each of these is the caller's job. The [contract](../contracts/aes.md) says how.
 - [ ] Plaintext used only after the tag is verified
 - [ ] One uniform error for all failures
 - [ ] Keys in a secure store, never in source or logs
-- [ ] Large data is chunked with index and final flag bound
+- [ ] Large data is chunked, never encrypted as one message
 - [ ] Failure-case tests exist: wrong key, wrong `aad`, changed byte, short input, truncated tag
 
 ## Platform implementations

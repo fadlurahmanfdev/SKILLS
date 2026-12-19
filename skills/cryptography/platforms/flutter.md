@@ -8,6 +8,7 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 - Practice: [RSA](../practices/rsa.md)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
 - Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md)
+- Contracts: the app owns them, see [`SKILL.md`](../SKILL.md#contracts-what-an-app-defines). The notes below link to the scheme contract they depend on.
 - Also read [Android / Kotlin](kotlin.md) and [iOS / Swift](swift.md): keys and key storage live in the native layer.
 
 ## Approach
@@ -48,7 +49,7 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 
 ## Ed25519 notes
 
-Maps the sender rules in [the sign flow](../practices/ed25519.md#signing) to Flutter. This file covers the sender (signer) only; the recipient is on the server. The key is software, wrapped by a native non-exportable key: read the Ed25519 notes in [Android / Kotlin](kotlin.md#ed25519-client-notes) and [iOS / Swift](swift.md#ed25519-notes).
+Maps the sender rules in [the Ed25519 practice](../practices/ed25519.md#signing) to Flutter. The signed-message layout is the app's [contract](../contracts/signed-message.md). This file covers the sender (signer) only; the recipient is on the server. The key is software, wrapped by a native non-exportable key: read the Ed25519 notes in [Android / Kotlin](kotlin.md#ed25519-client-notes) and [iOS / Swift](swift.md#ed25519-notes).
 
 | Rule | Flutter |
 |------|---------|

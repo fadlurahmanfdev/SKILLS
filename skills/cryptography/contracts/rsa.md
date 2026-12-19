@@ -6,23 +6,25 @@ What the parties that use RSA MUST agree on and write down. This file is indepen
 
 ## Decisions to write down
 
-- The modulus size policy, and which fallback is allowed per flow (default: hardware 2048 for a high-value key, software 3072 otherwise).
-- The OAEP hash, the MGF1 hash and the PSS salt length. Record the pair the key stores actually use.
-- Whether a legacy PKCS#1 v1.5 peer is accepted, and for which flow (verify only, never sign).
-- The payload layout, the `aad` bytes and the signed-message layout.
-- The size limits and the freshness window.
-- The key lifecycle: key ID, rotation, revocation, re-provisioning.
+| Decision | Example (non-normative) | Constraint from the practice |
+|----------|-------------------------|------------------------------|
+| Modulus size policy, and which fallback is allowed per flow | Hardware 2048 for a high-value key, software 3072 otherwise | The fallback order and the 2048-bit floor: [key size and fallback](../practices/rsa.md#key-size-and-fallback) |
+| OAEP hash, MGF1 hash and PSS salt length | The pair the key stores actually use | Fixed in advance, never read from the message: [suite](../practices/rsa.md#suite) |
+| Whether a legacy PKCS#1 v1.5 peer is accepted, and for which flow | Verify only, never sign | [Suite](../practices/rsa.md#suite): a separate, labelled path that never signs |
+| Payload layout, `aad` bytes and signed-message layout | See below and [signed-message.md](signed-message.md#decisions-to-write-down) | The library wraps and signs the caller's bytes unchanged. See [payload.md](payload.md) |
+| Size limits and freshness window | One limit, a short window | OAEP input limit: [encrypt the key, not the data](../practices/rsa.md#encrypt-the-key-not-the-data) |
+| Key lifecycle | Key ID, rotation, revocation, re-provisioning | See [key-registry.md](key-registry.md#decisions-to-write-down) |
 
 ## Payload layout
 
-Fix one layout and keep it identical on both sides, for example:
+Fix one layout and keep it identical on both sides. Example (non-normative):
 
 ```text
 | version (1 byte) | key ID | wrapped key (modulus length) | AES payload |
 ```
 
 - Bind context into the AES `aad` (flow label, key ID, identifiers), as in [AES binding](aes.md#binding-with-aad).
-- Version the suite in the payload so it can be replaced later.
+- The envelope rules are in [payload.md](payload.md).
 
 ## Encrypt flow (sender)
 
@@ -58,32 +60,25 @@ sequenceDiagram
 
 ## Sign and verify
 
-The signed message, its label, canonical bytes, the challenge-response flow, the signed-payload flow and key enrollment are the same as for Ed25519. Follow [the signed message](ed25519.md#signed-message), [flow A](ed25519.md#flow-a-challenge-response-proof-of-key-possession), [flow B](ed25519.md#flow-b-signed-payload) and [public key registration](ed25519.md#public-key-registration). Only these rules are specific to RSA:
+The signed message, its label, canonical bytes, the challenge-response flow, the signed-payload flow and key enrollment are the same as for every signature scheme. Follow [signed-message.md](signed-message.md) and [key-registry.md](key-registry.md). Only these rules are specific to RSA:
 
 - Record the real key size and protection level (hardware or software) in the key metadata, and send both at enrollment, so the recipient can enforce its policy.
-- The recipient MUST enforce a size range of 2048 to 4096 bits when it registers a key.
-- Register a signing key through an authenticated enrollment with proof of possession.
-
-## Public keys
-
-- Give every public key a key ID. Send the key ID in every payload.
-- Fetch the recipient public key over an authenticated channel, or pin it.
+- The recipient checks the key size range from [the practice](../practices/rsa.md#key-size-and-fallback) when it registers a key.
 
 ## Key lifecycle
 
-- Give every key an ID and a lifetime. On rotation, the new key encrypts and signs, and the old key only decrypts or verifies until it is retired. Revoke at once if a key may be exposed.
+- On rotation, the new key encrypts and signs, and the old key only decrypts or verifies until it is retired. See [key-registry.md](key-registry.md#design-rules).
 - MUST define a re-provisioning path for a lost or invalidated private key.
 
 ## Responses
 
-- Rate-limit and alert on repeated failures per source.
-- Log the event with the key ID only.
+Follow [the challenge contract's responses](challenge.md#responses): one response for every failure, the key ID only in logs, and rate-limiting with an alert on repeated failures per source. RSA decryption is the oracle boundary described in [the practice](../practices/rsa.md#unwrap).
 
 ## Checklist
 
 - [ ] Suite, hashes, MGF1 pair, salt length and payload layout are written down
+- [ ] The shared checklists pass: [payload](payload.md#checklist), [signed message](signed-message.md#checklist), [key registry](key-registry.md#checklist)
 - [ ] Fallback policy per flow is written down, and the real size and protection level reach the recipient
 - [ ] Context is bound in the AES `aad`
 - [ ] Key ID, rotation, revocation and a re-provisioning path exist
-- [ ] Enrollment is authenticated and requires proof of possession
 - [ ] Failure-case tests exist: wrong key ID, wrong AES `aad`, replayed challenge

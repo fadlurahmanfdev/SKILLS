@@ -6,13 +6,15 @@ What the parties that agree on a key with ECDH and HKDF MUST agree on and write 
 
 ## Decisions to write down
 
-- The curve, the KDF and the suite version (see [the practice](../practices/ecdh-hkdf.md#suite)). The sender MUST NOT choose them, and the recipient MUST NOT read them from the message.
-- The public key encodings on the wire and inside `info`.
-- The salt, the `info` layout, the label per flow and the purpose per key.
-- The flow: one-shot exchange or authenticated session.
-- How each party is authenticated.
-- The message limit and the lifetime per derived key.
-- One end-to-end test vector: fixed test keys, `info` and the expected derived key. Every implementation MUST pass it.
+| Decision | Example (non-normative) | Constraint from the practice |
+|----------|-------------------------|------------------------------|
+| Curve, KDF and suite version | X25519, HKDF-SHA256, version 1 | The [suite](../practices/ecdh-hkdf.md#suite). The sender MUST NOT choose them, and the recipient MUST NOT read them from the message |
+| Public key encodings on the wire and inside `info` | See [Public key encodings](#public-key-encodings) | [Public key validation](../practices/ecdh-hkdf.md#public-key-validation): the party validates what it decodes |
+| Salt, `info` layout, label per flow, purpose per key | See [Salt and info](#salt-and-info) | One HKDF call and one `info` per key: [HKDF profile](../practices/ecdh-hkdf.md#hkdf-profile) |
+| The flow | One-shot exchange, or authenticated session | None. The app chooses |
+| How each party is authenticated | A signed transcript with a registered key | [What ECDH and HKDF do not give](../practices/ecdh-hkdf.md#what-ecdh-and-hkdf-do-not-give) |
+| Message limit and lifetime per derived key | A count and a time | [Using the derived key](../practices/ecdh-hkdf.md#using-the-derived-key) |
+| One end-to-end test vector | Fixed test keys, `info` and the expected derived key | [Test vectors](../practices/ecdh-hkdf.md#suite). Every implementation MUST pass it |
 
 ## Public key encodings
 
@@ -22,14 +24,14 @@ What the parties that agree on a key with ECDH and HKDF MUST agree on and write 
 | Registered or long-lived key | Raw 32 bytes, or SubjectPublicKeyInfo ([RFC 8410](https://www.rfc-editor.org/rfc/rfc8410)) when the contract names it | SubjectPublicKeyInfo DER ([RFC 5480](https://www.rfc-editor.org/rfc/rfc5480)) |
 | Public key inside `info` | Raw 32 bytes | SEC 1 uncompressed, 65 bytes |
 
-- Every party MUST use the contract encoding on the wire. Convert at the edge of each component, once, and nowhere else.
+- Every party MUST use the contract encoding on the wire. Convert at the edge of each component, once, and nowhere else. See [payload.md](payload.md#design-rules).
 - MUST put public keys into `info` in the canonical form of the last row, whatever the wire encoding. Two parties that encode the same key differently derive different keys.
 
 ## Salt and info
 
 - Salt: one fixed, non-secret value from the contract, such as the flow label. An empty salt only when the contract says so.
 
-`info` layout, fixed in the contract and built byte-for-byte the same by both sides:
+`info` layout, fixed in the contract and built byte-for-byte the same by both sides. Example (non-normative):
 
 ```text
 | label | sender public key | recipient public key | identifier | challenge | purpose |
@@ -47,7 +49,7 @@ What the parties that agree on a key with ECDH and HKDF MUST agree on and write 
 Agreement authenticates no one. A derived key proves only that both sides share it.
 
 - The sender MUST obtain the recipient public key over an authenticated channel, or verify a signature on it with a registered or pinned recipient signing key.
-- The recipient MUST authenticate the sender separately: a signature over the transcript with a registered signing key (see [the Ed25519 contract](ed25519.md#signed-message) or [the ECDSA P-256 contract](ecdsa-p256.md)), or an authenticated step inside the encrypted channel.
+- The recipient MUST authenticate the sender separately: a signature over the transcript with a registered signing key (see [the signed message](signed-message.md) and [the key registry](key-registry.md)), or an authenticated step inside the encrypted channel.
 - A signed transcript MUST include the label, both public keys, the identifier and the challenge, with length-prefixed fields.
 - Key confirmation comes from the first message that opens under the derived key. For the sender to know the recipient derived the same key, the recipient MUST return a message sealed under the other direction key.
 - MUST NOT resume or cache a derived key across exchanges unless the contract defines it.
@@ -68,8 +70,7 @@ sequenceDiagram
     Note over R: consume challenge, validate key<br/>agree, derive, open, delete private key
 ```
 
-- Sender: MUST check `expires_at` before use. MUST NOT reuse a recipient public key beyond the challenge it came with.
-- Recipient: MUST follow the order of the [HPKE verify flow](hpke.md#verify-flow-recipient): load and bind the challenge to the identifier, consume it atomically, check expiry, check the payload, then agree, derive and open. MUST delete the recipient private key once the challenge is consumed or expired.
+- Sender and recipient follow [the challenge contract](challenge.md#design-rules): load and bind, consume atomically, check expiry, check the payload, then agree, derive and open. Delete the recipient private key once the challenge is consumed or expired.
 - MUST check the payload length and format before the agreement.
 
 ## Flow B: authenticated session
@@ -88,25 +89,25 @@ sequenceDiagram
     Note over S: verify signature, validate key<br/>agree, derive, open confirmation
 ```
 
-- Both parties MUST use ephemeral keys, and both MUST destroy the private keys once the keys are derived.
+- Both parties use ephemeral keys and destroy the private keys once the keys are derived: see [the roles in the practice](../practices/ecdh-hkdf.md#roles).
 - Both signatures MUST cover both public keys and the challenge. Each party verifies with a registered or pinned key, never with a key from the message.
-- Registration of signing keys follows [public key registration](ed25519.md#public-key-registration).
+- Registration of signing keys follows [the key registry](key-registry.md).
 - The session ends with the key lifetime. A new session needs a new exchange.
 
 ## Key lifecycle
 
-- A long-lived recipient key needs a key ID in the payload and a rotation plan.
-- Version the suite in the payload so it can be replaced later.
+- A long-lived recipient key needs a key ID in the payload and a rotation plan. See [the key registry](key-registry.md#design-rules).
+- Version the suite in the payload so it can be replaced later. See [payload.md](payload.md#design-rules).
 - MUST define a new-exchange path for a lost or invalidated key.
 
 ## Responses
 
-- Use one response for unknown identifier and wrong key, so callers cannot enumerate accounts.
-- MUST NOT log challenges. Log the event with the key ID only.
+Follow [the challenge contract's responses](challenge.md#responses).
 
 ## Checklist
 
 - [ ] Curve, KDF, version, encodings, salt, `info` layout, labels and purposes are written down
+- [ ] The shared checklists pass: [challenge](challenge.md#checklist), [payload](payload.md#checklist)
 - [ ] One end-to-end test vector passes in every implementation
 - [ ] Each key has its own `info` with length-prefixed fields, role-ordered public keys in canonical form, and a distinct `purpose`
 - [ ] The recipient key is authenticated, and the sender is authenticated separately
@@ -114,3 +115,8 @@ sequenceDiagram
 - [ ] Challenge is single-use, expiring, bound to the identifier, and consumed atomically before the agreement
 - [ ] Both sides build salt and `info` from their own state
 - [ ] Failure-case tests exist: wrong salt, wrong `info`, swapped roles, expired and replayed challenge
+
+## References
+
+- [NIST SP 800-56C Rev. 2: key-derivation methods](https://csrc.nist.gov/pubs/sp/800/56/c/r2/final): final (August 2020), with a revision planned (note dated 2026-01-06). TODO: read the section on FixedInfo and add its number before citing it for the `info` layout.
+- [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html) and [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) are listed in the practice.

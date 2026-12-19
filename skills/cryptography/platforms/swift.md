@@ -8,6 +8,7 @@ Platform reference for cryptography on iOS. The rules live in the practice files
 - Practice: [RSA](../practices/rsa.md)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
 - Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md)
+- Contracts: the app owns them, see [`SKILL.md`](../SKILL.md#contracts-what-an-app-defines). The notes below link to the scheme contract they depend on.
 
 ## Libraries and APIs
 

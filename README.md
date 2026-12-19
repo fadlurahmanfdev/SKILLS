@@ -77,7 +77,7 @@ skills/
 ├── cryptography/            # target layout: skills/<skill-name>/
 │   ├── SKILL.md
 │   ├── practices/
-│   ├── contracts/
+│   ├── contracts/           # per scheme, plus shared files
 │   └── platforms/
 ├── ux-skills/               # target layout, SKILL.md only
 │   └── SKILL.md

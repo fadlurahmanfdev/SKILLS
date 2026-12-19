@@ -6,21 +6,23 @@ What the parties that exchange HPKE-encrypted messages MUST agree on and write d
 
 ## Decisions to write down
 
-- The suite and mode (see [the practice](../practices/hpke.md#suite-and-mode)).
-- The payload layout.
-- The exact `info` and `aad` bytes, and the label per flow.
-- The challenge lifetime and how it is stored.
-- The business check that follows decryption.
+| Decision | Example (non-normative) | Constraint from the practice |
+|----------|-------------------------|------------------------------|
+| Suite and mode | Base mode, X25519, HKDF-SHA256, AES-256-GCM | The [suite](../practices/hpke.md#suite-and-mode) |
+| Payload layout | `enc \| ciphertext \| tag`, with a version and key ID in front for a long-lived key | The library output is the [sealed output](../practices/hpke.md#sealed-output), nested unchanged. See [payload.md](payload.md) |
+| Exact `info` and `aad` bytes, and the label per flow | `info` = `<app>/v1/<flow>`, `aad` = challenge and identifier | Both sides pass the same bytes, unchanged: [seal and open](../practices/hpke.md#seal-and-open) |
+| Challenge lifetime and storage | See [challenge.md](challenge.md#decisions-to-write-down) | Replay protection is the caller's job: [what HPKE does not give](../practices/hpke.md#what-hpke-does-not-give-you) |
+| Business check after decryption | The app's own check | None. It is outside HPKE |
 
 ## Payload layout
 
-Fix one layout and keep it identical on both sides, for example:
+Fix one layout and keep it identical on both sides. Example (non-normative):
 
 ```text
 | enc (32 bytes) | ciphertext (message length) | tag (16 bytes) |
 ```
 
-Add a version byte and a key ID in front when the recipient key is long-lived or the suite may change.
+Add a version byte and a key ID in front when the recipient key is long-lived or the suite may change. The envelope rules are in [payload.md](payload.md).
 
 ## Request flow (sender)
 
@@ -37,8 +39,7 @@ sequenceDiagram
     S->>R: 3. challenge, identifier, payload
 ```
 
-- MUST check `expires_at` locally and fail early.
-- MUST NOT reuse a recipient public key beyond the challenge it came with.
+The sender rules (check `expires_at`, do not reuse the public key) are in [the challenge contract](challenge.md#design-rules).
 
 ## Verify flow (recipient)
 
@@ -55,24 +56,20 @@ sequenceDiagram
     R->>R: 4. check payload length and format
     R->>R: 5. open with private key, info and aad
     R->>R: 6. delete the private key
-    R->>R: 7. apply the business check (constant-time compare / hash verify)
+    R->>R: 7. apply the business check
     R-->>S: result (one uniform error on any failure)
 ```
 
-1. **Load and bind:** the challenge MUST exist and belong to the claimed identifier.
-2. **Consume atomically:** proceed only if exactly one record changed, so concurrent requests cannot both pass. Consume even if a later step fails.
-3. **Check expiry** after consuming, so an expired challenge is also gone.
-4. **Check the payload:** reject it if shorter than `enc` + tag.
-5. **Open** with the recipient private key and the same `info` and `aad` the sender used.
-6. **Delete the private key** once the challenge is consumed or expired. Delete expired ones on a schedule.
-7. **Business check last:** compare secrets in constant time, or verify against a password hash. MUST NOT store a received password in plain text.
+- Steps 1 to 3, 6 and 7 follow [the challenge contract](challenge.md#design-rules). Consume the challenge even if a later step fails.
+- Step 4: reject a payload shorter than `enc` + tag.
+- Step 5: open with the recipient private key and the same `info` and `aad` the sender used.
 
 ## Binding with info and aad
 
-| Parameter | Use for | Example |
-|-----------|---------|---------|
+| Parameter | Use for | Example (non-normative) |
+|-----------|---------|-------------------------|
 | `info` | Context fixed for the exchange: protocol label, version, flow | `<app>/v1/<flow>` |
-| `aad` | Values that vary per message: challenge, identifier | `challenge || identifier` |
+| `aad` | Values that vary per message: challenge, identifier | `challenge \|\| identifier` |
 
 - MUST use a different `info` per flow.
 - SHOULD bind the challenge and identifier into `info` or `aad`.
@@ -81,14 +78,17 @@ sequenceDiagram
 
 ## Responses
 
-- Use one response for unknown identifier and wrong secret, so callers cannot enumerate accounts.
-- MUST NOT log the challenge value.
+Follow [the challenge contract's responses](challenge.md#responses).
 
 ## Checklist
 
 - [ ] Payload layout, `info`, `aad` and labels are written down
-- [ ] Challenge is single-use, expiring, bound to the identifier, and consumed atomically before decrypting
+- [ ] The shared checklists pass: [challenge](challenge.md#checklist), [payload](payload.md#checklist)
 - [ ] `info` differs per flow, and the challenge and identifier are bound in
-- [ ] Private key deleted after use or expiry; expired ones cleaned on a schedule
-- [ ] One response for unknown identifier and wrong secret
+- [ ] The business check runs after the challenge is consumed and the message is opened
 - [ ] Failure-case tests exist: wrong `info`, expired and replayed challenge, challenge of another identifier
+
+## References
+
+- [RFC 9180, Section 8.1: auxiliary authenticated application information](https://www.rfc-editor.org/rfc/rfc9180.html): `info` and `aad` carry application context. TODO: read the body of Section 8.1 before quoting it.
+- [RFC 9180, Section 9.7.3: replay protection](https://www.rfc-editor.org/rfc/rfc9180.html)

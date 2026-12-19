@@ -54,7 +54,7 @@ This is the oracle boundary. A recipient that tells a caller why a decryption fa
 - MUST end every failure in the same error and the same response: bad length, unknown key, bad padding, wrong unwrapped length, failed AES tag. Do not vary the message, the status or, where you can help it, the timing.
 - MUST use an implementation with blinding and constant-time padding checks.
 - MUST NOT add a check that runs only on the failure path and leaks which step failed.
-- MUST rate-limit and alert on repeated failures per source.
+- Throttling repeated failures per source is the app's response policy: see [the contract](../contracts/rsa.md#responses).
 - MUST check the unwrapped key length (32 bytes) before using it.
 - MUST NOT use plaintext before the AES tag is verified.
 - MUST NOT log the symmetric key, the plaintext or the wrapped key.
@@ -109,7 +109,7 @@ The signature rules that do not depend on RSA are the same as for Ed25519: [sign
 - [ ] RSA wraps a fresh symmetric key only, and the data is encrypted with AES
 - [ ] Input longer than the OAEP limit is rejected before the library call
 - [ ] Recipient public key is validated (encoding, size range, exponent) and obtained over an authenticated channel or pinned
-- [ ] Unwrap failures all end in one error and one response, with rate limiting
+- [ ] Unwrap failures all end in one error and one response
 - [ ] Unwrapped key length is checked, and plaintext is used only after the AES tag is verified
 - [ ] Signature length, key size range and exponent are checked before verifying
 - [ ] Separate keys for encryption and signing, kept in hardware or wrapped, never in source or logs
