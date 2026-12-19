@@ -89,7 +89,7 @@ sequenceDiagram
 | Counter | One writer, durable state | A reset after restart, restore or clone repeats nonces |
 
 - MUST generate random nonces from a cryptographically secure source.
-- If the key store creates the nonce, MUST read it from the encrypt output and send it in the payload. MUST NOT supply your own.
+- If the key store or the library creates the nonce, MUST read it from the encrypt output and send it in the payload. MUST NOT supply your own.
 - MUST NOT share a key and a counter across devices or processes.
 - MUST define a message limit per key and rotate before it.
 
@@ -103,7 +103,8 @@ sequenceDiagram
 - MUST NOT hard-code keys or ship them in source, config or the app package.
 - MUST NOT log, print or send keys.
 - Keep keys in a platform secure store or key management service when one exists. Prefer non-exportable keys.
-- To keep an exportable data key at rest, wrap it with a non-exportable key and store only the wrapped form.
+- To keep an exportable data key at rest, wrap it with a non-exportable key and store only the wrapped form. The wrapping key MAY be asymmetric when the store has no non-exportable symmetric keys.
+- If the data key must stay in the secure store itself, limit its accessibility to this device and to the unlocked state, and do not sync it to other devices.
 - SHOULD require user authentication to use a high-value key, when the store supports it.
 - Treat a lost or invalidated key (reinstall, restore, enrollment change) as unrecoverable data. MUST define a recovery or re-provision path, and MUST NOT keep encrypted data as the only copy.
 - Give every key an ID and a lifetime, and write the key ID into the payload.
