@@ -4,35 +4,67 @@ Open-source [Agent Skills](https://agentskills.io/) monorepo — reusable instru
 
 Skills are organized by category under `skills/`. Stub skills ship with placeholder content; replace the TODOs before treating a skill as production-ready.
 
-> Replace `OWNER` below (and in [LICENSE](LICENSE)) with your GitHub user or org once the repo is published.
-
 ## Install
 
 Requires the [skills CLI](https://skills.sh/) (`npx skills`).
 
 ```bash
 # List skills in this monorepo
-npx skills add OWNER/skills --list
+npx skills add fadlurahmanfdev/skills --list
 
 # Install one skill by frontmatter name
-npx skills add OWNER/skills --skill monorepo-android
-npx skills add OWNER/skills --skill multi-repo-flutter
-npx skills add OWNER/skills --skill flutter-apps
-npx skills add OWNER/skills --skill flutter-library
-npx skills add OWNER/skills --skill cryptography
-npx skills add OWNER/skills --skill kotlin-app
-npx skills add OWNER/skills --skill kotlin-library
-npx skills add OWNER/skills --skill ux-skills
-npx skills add OWNER/skills --skill digital-credentials
+npx skills add fadlurahmanfdev/skills --skill monorepo-android
+npx skills add fadlurahmanfdev/skills --skill multi-repo-flutter
+npx skills add fadlurahmanfdev/skills --skill flutter-apps
+npx skills add fadlurahmanfdev/skills --skill flutter-library
+npx skills add fadlurahmanfdev/skills --skill cryptography
+npx skills add fadlurahmanfdev/skills --skill kotlin-app
+npx skills add fadlurahmanfdev/skills --skill kotlin-library
+npx skills add fadlurahmanfdev/skills --skill ux-skills
+npx skills add fadlurahmanfdev/skills --skill digital-credentials
 
 # Install everything (use sparingly)
-npx skills add OWNER/skills --skill '*'
+npx skills add fadlurahmanfdev/skills --skill '*'
 ```
 
 Work-in-progress stubs use `metadata.internal: true`. To see/install them before they are published:
 
 ```bash
-INSTALL_INTERNAL_SKILLS=1 npx skills add OWNER/skills --list
+INSTALL_INTERNAL_SKILLS=1 npx skills add fadlurahmanfdev/skills --list
+```
+
+## List installed skills
+
+```bash
+# Project and global skills
+npx skills list
+
+# Global skills only
+npx skills list -g
+```
+
+`ls` is an alias for `list`.
+
+## Remove installed skills
+
+```bash
+# Pick from an interactive list
+npx skills remove
+
+# Remove one skill by name
+npx skills remove cryptography
+
+# Remove from the global scope instead of the project
+npx skills remove cryptography -g
+```
+
+`rm` is an alias for `remove`. Run `npx skills list` first to see the exact names. Run `npx skills --help` before using `--agent` with `remove`: documentation sources disagree on whether it limits the removal to that agent or removes every skill.
+
+## Update installed skills
+
+```bash
+npx skills check
+npx skills update
 ```
 
 Browse the ecosystem at [skills.sh](https://skills.sh/).
