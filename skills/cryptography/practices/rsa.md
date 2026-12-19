@@ -2,7 +2,7 @@
 
 Rules for RSA encryption with OAEP and RSA signatures with PSS ([RFC 8017](https://www.rfc-editor.org/rfc/rfc8017.html), [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final)). This file is independent of any language, library or platform. For platform notes, see the files in `../platforms/`.
 
-Here RSA does two jobs only: wrap a symmetric key, and sign. New designs SHOULD prefer [HPKE](hpke.md) for encryption and [Ed25519](ed25519.md) for signatures when both sides support them. Use RSA when the contract or an existing peer requires it.
+Here RSA does two jobs only: wrap a symmetric key, and sign. New designs SHOULD prefer [HPKE](hpke.md) for encryption, and [Ed25519](ed25519.md) or [ECDSA P-256](ecdsa-p256.md) for signatures, when both sides support them. Use RSA when the contract or an existing peer requires it.
 
 ## Roles
 

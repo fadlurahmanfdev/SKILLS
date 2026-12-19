@@ -6,6 +6,7 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 - Practice: [AES](../practices/aes.md)
 - Practice: [Ed25519](../practices/ed25519.md)
 - Practice: [RSA](../practices/rsa.md)
+- Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
 - Also read [Android / Kotlin](kotlin.md) and [iOS / Swift](swift.md): keys and key storage live in the native layer.
 
 ## Approach
@@ -25,6 +26,9 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 | RSA through native code (preferred) | A plugin that calls the Android Keystore and the iOS Security framework | Only an alias and message bytes cross the channel. See [Android RSA notes](kotlin.md#rsa-client-notes) and [iOS RSA notes](swift.md#rsa-notes) |
 | RSA in Dart (software key only) | [`pointycastle`](https://pub.dev/packages/pointycastle) | Has RSA OAEP and PSS. TODO: verify the class names and the version, and that the OAEP hash, the MGF1 hash and the PSS salt length can be set explicitly. Do not use a package that cannot |
 | RSA OAEP wrapper | [`rsa_oaep_dart`](https://pub.dev/packages/rsa_oaep_dart) | OAEP only, SHA-256. TODO: verify the maintainer and that MGF1 is configurable before recommending it |
+| ECDSA P-256 through native code (preferred) | A plugin that calls the Android Keystore and the iOS Secure Enclave | The key is non-exportable and never enters Dart. Only an alias and message bytes cross the channel. See [Android ECDSA notes](kotlin.md#ecdsa-p-256-client-notes) and [iOS ECDSA notes](swift.md#ecdsa-p-256-notes) |
+| ECDSA P-256 in Dart (software key only) | [`cryptography`](https://pub.dev/packages/cryptography) (`Ecdsa.p256(Sha256())`) | Creates key pairs, signs and verifies. TODO: verify the current maintainer and version (some forks state they are unmaintained), the minimum SDK, the signature and public key encodings it returns, and the web behaviour |
+| ECDSA P-256 in Dart (alternative) | [`pointycastle`](https://pub.dev/packages/pointycastle) | Works on every Dart target. TODO: verify the class names, that the hash can be fixed to SHA-256, how a nonce is chosen, and that it validates public keys. Do not use it if it cannot |
 | Ed25519 packages to avoid | `ed25519_edwards` | Its pub.dev listing shows an unverified uploader. Do not recommend it until the publisher is verified |
 
 ## Mapping practice rules to Flutter
@@ -67,6 +71,21 @@ Maps the sender rules in [the RSA practice](../practices/rsa.md) to Flutter. Thi
 | Validate the recipient public key | Check the size range (2048 to 4096) and exponent before wrapping, in Dart as well as native |
 | Uniform error | Map every native and Dart failure to one error type before it reaches the UI |
 
+## ECDSA P-256 notes
+
+Maps the sender rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md) to Flutter. This file covers the sender (signer) only; the recipient is on the server. The key is non-exportable and lives in the native layer: read [Android ECDSA notes](kotlin.md#ecdsa-p-256-client-notes) (Keystore key) and [iOS ECDSA notes](swift.md#ecdsa-p-256-notes) (Secure Enclave key).
+
+| Rule | Flutter |
+|------|---------|
+| Private key stays native | Create, store and sign in the plugin. Dart sends the message bytes and a key alias, and receives only the signature bytes |
+| Return the key facts | The native layer returns the public key (contract encoding), the key ID and the protection level (hardware or software, and attestation when the policy needs it). Dart sends them at enrollment |
+| One signature encoding | Android and iOS return different encodings by default. The plugin converts to the contract encoding in each native layer, with the tested converter, so Dart always receives the same bytes. Dart never re-encodes |
+| Same signed message on both platforms | Build the signed message once, as a `Uint8List` (length-prefixed fields), and pass it to the native signer. Do not let each platform assemble it |
+| Pure Dart | Only for a software key, and only when no native path exists. Take the wrapped key from the plugin for one call, sign, then overwrite the `Uint8List` |
+| Signature and key checks | Check the signature length (64 bytes for raw) and the public key encoding before verifying, in Dart as well as native |
+| No nonce | Never pass a nonce or random value into the signing call, native or Dart |
+| Uniform error | Map every native and Dart failure to one error type before it reaches the UI |
+
 ## Gotchas
 
 - Dart strings are immutable and garbage collected. Do not hold keys or plaintext in a `String`.
@@ -77,6 +96,10 @@ Maps the sender rules in [the RSA practice](../practices/rsa.md) to Flutter. Thi
 - RSA: key generation can block. Run it off the main isolate, once, before the first use.
 - RSA: Android and iOS may report different OAEP and PSS parameters by default (for example the MGF1 hash). Test a payload from each platform against the server before release.
 - RSA: a lost wrapping key makes the private key unrecoverable on both platforms. Re-provision a new key and re-enroll the public key.
+- ECDSA P-256: a signature from Android and one from iOS can differ in encoding until the plugin normalizes them. Test a payload from each platform against the server before release.
+- ECDSA P-256: a lost Keystore or Secure Enclave key is unrecoverable and is not restored on a new device. Register a new public key: see the key-loss rule in [the practice](../practices/ecdsa-p256.md#key-handling).
+- ECDSA P-256: Dart cannot tell whether a key is in hardware. Trust only the protection level the native layer reports, and attestation for proof.
+- ECDSA P-256: the web target has no Keystore or Secure Enclave. Treat any key there as software, and report that level.
 - Ed25519: the web target runs a different code path from mobile. TODO: confirm the `cryptography` package behaviour on web before using it there.
 
 ## References
@@ -87,3 +110,4 @@ Maps the sender rules in [the RSA practice](../practices/rsa.md) to Flutter. Thi
 - [RFC 8032: EdDSA](https://www.rfc-editor.org/rfc/rfc8032.html)
 - [RFC 8017: PKCS #1 v2.2](https://www.rfc-editor.org/rfc/rfc8017.html)
 - [`pointycastle` package](https://pub.dev/packages/pointycastle)
+- [FIPS 186-5: Digital Signature Standard](https://csrc.nist.gov/pubs/fips/186-5/final)

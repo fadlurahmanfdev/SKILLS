@@ -6,6 +6,7 @@ Platform reference for cryptography on Android. The rules live in the practice f
 - Practice: [AES](../practices/aes.md)
 - Practice: [Ed25519](../practices/ed25519.md)
 - Practice: [RSA](../practices/rsa.md)
+- Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
 
 ## Libraries and APIs
 
@@ -25,6 +26,9 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 
 | RSA with a Keystore key | Android Keystore with `KeyGenParameterSpec`, `KeyPairGenerator` (`KEY_ALGORITHM_RSA`), `Cipher` and `Signature` | Non-exportable. See [RSA notes](#rsa-client-notes) for the two key types |
 | RSA with a software key | JCA `KeyPairGenerator` (`RSA`), `Cipher` and `Signature` from the app, or Tink | The private key is exportable, so it MUST be wrapped. TODO: confirm Tink RSA-OAEP support and the Android artifact before recommending it |
+
+| ECDSA P-256 with a Keystore key (preferred) | Android Keystore: `KeyPairGenerator` (`KEY_ALGORITHM_EC`, provider `AndroidKeyStore`), `KeyGenParameterSpec` with `ECGenParameterSpec("secp256r1")`, `Signature` (`SHA256withECDSA`) | Non-exportable, hardware-backed (TEE), StrongBox where available. The [Keystore guide](https://developer.android.com/privacy-and-security/keystore) lists "ECDSA, ECDH P-256" as the StrongBox set. See [ECDSA notes](#ecdsa-p-256-client-notes) |
+| ECDSA P-256 with a software key | JCA `KeyPairGenerator` (`EC`, `secp256r1`) and `Signature`, or Tink | The private key is exportable, so it MUST be wrapped. TODO: confirm Tink ECDSA P-256 key templates, the Android artifact and the minimum SDK before recommending it |
 
 Pick the platform API when `minSdk` allows it, otherwise a library. Record the choice in the app, not here.
 
@@ -113,6 +117,35 @@ TODO: confirm on the official reference which Keystore tiers (StrongBox, TEE) li
 | Wipe | `fill(0)` the symmetric key, the plaintext and any unwrapped PKCS#8 bytes in `finally` |
 | Encode the payload | `Base64.NO_WRAP` over the bytes |
 
+## ECDSA P-256 client notes
+
+Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#sign-flow-sender) to Android. This file covers the sender (signer) only; the recipient is on the server.
+
+### Create the key
+
+| Rule | Android |
+|------|---------|
+| Key inside the key store | `KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")` with `KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)`, `setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))` and `setDigests(KeyProperties.DIGEST_SHA256)`. The `KeyGenParameterSpec` reference shows this pattern |
+| Prefer StrongBox | `setIsStrongBoxBacked(true)` when `FEATURE_STRONGBOX_KEYSTORE` is present, then retry without the flag (TEE) on `StrongBoxUnavailableException` |
+| One purpose per key | `PURPOSE_SIGN` only. Never add `PURPOSE_AGREE_KEY` to a signing key. One alias per purpose and key ID |
+| Gate use on the user | `setUserAuthenticationRequired(true)` with `BiometricPrompt`, then use the key in the `CryptoObject`. TODO: confirm the builder API levels for the authentication parameters on the `KeyGenParameterSpec` reference |
+| Record the protection level | For an app that targets API 29 or higher, read `KeyInfo.getSecurityLevel()` (`TRUSTED_ENVIRONMENT` or `STRONGBOX`); below that, `KeyInfo.isInsideSecurityHardware()`. Get `KeyInfo` with `KeyFactory.getInstance(privateKey.algorithm, "AndroidKeyStore").getKeySpec(privateKey, KeyInfo::class.java)`. Send the level with the public key at enrollment |
+| Attestation | When the recipient policy needs proof of hardware, add an attestation challenge from the recipient with `KeyGenParameterSpec.Builder.setAttestationChallenge` and send the certificate chain at enrollment. TODO: confirm the API level and the chain format on the reference |
+| Public key bytes | `keyStore.getCertificate(alias).publicKey.encoded` is the X.509 form. Send it as the registered key. TODO: confirm on the `Key` reference that `getEncoded()` returns X.509 SubjectPublicKeyInfo for Keystore EC keys |
+
+### Sign
+
+| Rule | Android |
+|------|---------|
+| Hash once | `Signature.getInstance("SHA256withECDSA")` hashes inside the call. Pass the signed message bytes, never a digest of them |
+| No nonce | Do not set any random or nonce parameter. The Keystore generates it |
+| Sign the exact bytes | Build the signed message as a `ByteArray` (length-prefixed fields) and call `update` with that value |
+| Signature encoding | `Signature.sign()` for `SHA256withECDSA` returns a DER-encoded value in the JCA convention. TODO: confirm on the `Signature` reference and by a test on a real Keystore key. Convert to raw `r ‖ s` with the tested converter before sending when the contract is raw |
+| Own-signature check | Verify with the matching public key right after signing, for high-value keys |
+| Uniform error | Catch `GeneralSecurityException` and every other failure and return one error |
+| Encode the payload | `Base64.NO_WRAP` over the bytes |
+| Software key | Follow the wrapped-key pattern in [the Ed25519 mapping](#mapping-practice-rules-to-android) and wipe the PKCS#8 bytes in `finally` |
+
 ## Mapping practice rules to Android
 
 | Rule | Android feature |
@@ -128,6 +161,9 @@ TODO: confirm on the official reference which Keystore tiers (StrongBox, TEE) li
 | One key per purpose (Ed25519) | One alias, and one wrapped seed, per purpose and key ID |
 | Separate encryption and signing keys (RSA) | Two aliases: one with OAEP padding and one with PSS padding. A Keystore key is bound to the purposes and padding it was created with |
 | Wrap a software RSA key (RSA) | Same as the Ed25519 seed: encrypt the PKCS#8 bytes with a Keystore AES-GCM key and store only the wrapped bytes |
+| Non-exportable signing key (ECDSA P-256) | Generate the EC `secp256r1` key in the Keystore with `PURPOSE_SIGN`. No wrapping |
+| Software signing key fallback (ECDSA P-256) | Same as the RSA row: encrypt the PKCS#8 bytes with a Keystore AES-GCM key and store only the wrapped bytes. Record software as the protection level |
+| One key per purpose (ECDSA P-256) | One alias per purpose and key ID, signing only |
 
 ## Gotchas
 
@@ -145,6 +181,10 @@ TODO: confirm on the official reference which Keystore tiers (StrongBox, TEE) li
 - RSA: key generation can take seconds. Run it off the main thread, once, before the first use.
 - RSA: do not create a Keystore RSA key with PKCS#1 v1.5 padding for new code. Allow only OAEP for decryption keys and PSS for signing keys.
 - RSA: a software key is lost with its Keystore wrapping key (reinstall, restore, invalidation). Re-provision a new key and re-enroll the public key.
+- ECDSA P-256: StrongBox supports only the P-256 set. Do not ask it for another curve; a P-256 key is the right choice when StrongBox is wanted.
+- ECDSA P-256: a Keystore key is lost on reinstall, restore or invalidation (see `KeyPermanentlyInvalidatedException` above). Register a new public key: see the key-loss rule in [the practice](../practices/ecdsa-p256.md#key-handling).
+- ECDSA P-256: the platform signature may be DER while the server or a JWT expects raw `r ‖ s`. Convert in one place, and test a payload from a real device against the server before release.
+- ECDSA P-256: never self-report hardware protection as proof. Send the level for policy, and send attestation when the recipient needs proof.
 
 ## Snippet
 
@@ -169,3 +209,6 @@ val parameterSpec = KeyGenParameterSpec
 - [`Cipher`](https://developer.android.com/reference/javax/crypto/Cipher)
 - [`KeyGenParameterSpec`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec)
 - [RFC 9180: HPKE](https://www.rfc-editor.org/rfc/rfc9180)
+- [FIPS 186-5: Digital Signature Standard](https://csrc.nist.gov/pubs/fips/186-5/final)
+- [`Signature`](https://developer.android.com/reference/java/security/Signature)
+- [`KeyInfo`](https://developer.android.com/reference/android/security/keystore/KeyInfo)

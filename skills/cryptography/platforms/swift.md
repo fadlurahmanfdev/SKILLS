@@ -6,6 +6,7 @@ Platform reference for cryptography on iOS. The rules live in the practice files
 - Practice: [AES](../practices/aes.md)
 - Practice: [Ed25519](../practices/ed25519.md)
 - Practice: [RSA](../practices/rsa.md)
+- Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
 
 ## Libraries and APIs
 
@@ -19,6 +20,8 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | Non-exportable key | [Secure Enclave](https://developer.apple.com/documentation/cryptokit/secureenclave) | P-256 keys only, created inside the enclave. It cannot hold an AES key, an Ed25519 key or an RSA key: use it as a wrapping key |
 | RSA (OAEP, PSS) | Security framework [`SecKey`](https://developer.apple.com/documentation/security/seckey): `SecKeyCreateRandomKey`, `SecKeyCreateEncryptedData`, `SecKeyCreateSignature`, `SecKeyIsAlgorithmSupported` | CryptoKit has no RSA. Algorithms: `kSecKeyAlgorithmRSAEncryptionOAEPSHA256`, `kSecKeyAlgorithmRSASignatureMessagePSSSHA256`. See [RSA notes](#rsa-notes) |
 | Ed25519 signatures | [CryptoKit `Curve25519.Signing`](https://developer.apple.com/documentation/cryptokit/curve25519) (`PrivateKey`, `PublicKey`) | Sign with `PrivateKey.signature(for:)`, verify with `PublicKey.isValidSignature(_:for:)`. TODO: confirm the minimum iOS version on the reference page |
+| ECDSA P-256 with a Secure Enclave key (preferred) | CryptoKit [`SecureEnclave.P256.Signing.PrivateKey`](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/signing/privatekey) | Non-exportable, created inside the enclave with a `SecAccessControl`. Available from iOS 13. See [ECDSA notes](#ecdsa-p-256-notes) |
+| ECDSA P-256 with a software key | CryptoKit [`P256.Signing`](https://developer.apple.com/documentation/cryptokit/p256/signing) (`PrivateKey`, `PublicKey`, `ECDSASignature`) | Available from iOS 13. The private key is exportable, so wrap it. Use only when the enclave is not available |
 | Wrap an AES key or an Ed25519 seed | Security framework `SecKeyCreateEncryptedData` with a Secure Enclave P-256 key | See [Wrap a key with the Secure Enclave](#wrap-a-key-with-the-secure-enclave) |
 
 ## AES notes
@@ -75,7 +78,7 @@ The Secure Enclave holds only P-256 keys, and cannot import a key. An RSA key ca
 |--------|-----|-----------|
 | Wrapped by a Secure Enclave key (preferred) | Create the RSA key pair in software, export the private key, wrap it with a Secure Enclave P-256 key, and store only the wrapped bytes in the Keychain | Higher: the private key is encrypted at rest by a hardware key, and the user gate applies when it is unwrapped |
 | Permanent `SecKey` in the Keychain | `SecKeyCreateRandomKey` with `kSecAttrIsPermanent` and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no sync | Lower: protected at rest by the Keychain, but a software key |
-| Do not use RSA | If the contract does not require RSA and you want a hardware-bound key, use a Secure Enclave P-256 key directly for signing or key agreement | Highest: the key never leaves the hardware. Needs a contract that accepts P-256 instead of RSA |
+| Do not use RSA | If the contract does not require RSA and you want a hardware-bound key, use a Secure Enclave P-256 key directly for signing (see [ECDSA P-256 notes](#ecdsa-p-256-notes)) or key agreement | Highest: the key never leaves the hardware. Needs a contract that accepts P-256 instead of RSA |
 
 ### Store the RSA key with the Secure Enclave (wrapped option)
 
@@ -99,6 +102,40 @@ The Secure Enclave holds only P-256 keys, and cannot import a key. An RSA key ca
 | Check support first | `SecKeyIsAlgorithmSupported` for the algorithm and the operation before using it |
 | Uniform error | Catch every `CFError` and return one error |
 
+## ECDSA P-256 notes
+
+Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#sign-flow-sender) to iOS. This file covers the sender (signer) only; the recipient is on the server. Unlike Ed25519 and RSA, the Secure Enclave holds this key type, so the key can stay non-exportable and nothing needs wrapping.
+
+### Create and keep the key
+
+| Rule | iOS |
+|------|-----|
+| Key inside the enclave | `SecureEnclave.P256.Signing.PrivateKey(compactRepresentable:accessControl:authenticationContext:)`, or the variant without the context. The key never leaves the hardware |
+| Access control | A `SecAccessControl` with `.privateKeyUsage` plus `.userPresence` or `.biometryCurrentSet`, on `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`. TODO: confirm the exact flags on the [Secure Enclave guide](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave) |
+| Keep the key | Store the opaque `dataRepresentation` as a Keychain item (`ThisDeviceOnly`, no sync). Restore with `init(dataRepresentation:authenticationContext:)`. The blob only works on the same device |
+| One purpose per key | A separate key and Keychain item per purpose and key ID. A signing key never does key agreement |
+| Software fallback | `P256.Signing.PrivateKey()` only when the enclave is missing (Simulator, some devices). Wrap its `rawRepresentation` with [a Secure Enclave key](#wrap-a-key-with-the-secure-enclave) if one is available, and record software as the protection level |
+| Record the protection level | The enclave type is the level: send "hardware" for a Secure Enclave key and "software" otherwise, with the public key at enrollment |
+| Attestation | TODO: confirm the Apple mechanism (App Attest or key attestation) for proving a key is in the enclave before recommending one |
+
+### Sign and public key
+
+| Rule | iOS |
+|------|-----|
+| Hash once | `signature(for: data)` hashes with SHA-256 inside the call. Pass the signed message `Data`, never a digest of it. Use the digest overload only when the contract says so |
+| No nonce | `signature(for:)` takes only the message. Do not look for a nonce parameter |
+| Sign the exact bytes | Build the signed message as `Data` (length-prefixed fields) and sign that value, not a re-encoded one |
+| Signature encoding | `ECDSASignature.rawRepresentation` is the raw form and `derRepresentation` the DER form. Use the one the contract names. TODO: confirm the raw size is 64 bytes by a test; the reference gives no byte sizes |
+| Public key bytes | `publicKey.derRepresentation` is the DER form for the registered key, `x963Representation` is the ANSI X9.63 form (the SEC 1 uncompressed point). TODO: confirm that `derRepresentation` is SubjectPublicKeyInfo by a test against the server |
+| Own-signature check | `privateKey.publicKey.isValidSignature(sig, for: data)` right after signing, for high-value keys |
+| Validate a recipient or registered key | Build `P256.Signing.PublicKey(derRepresentation:)` (or `x963Representation:`), which throws on an invalid key. Still check the curve and the encoding the contract names |
+| High-S | TODO: the reference does not say whether `isValidSignature` rejects the twin signature `(r, n-s)`. Do not rely on it; apply the contract policy on the server |
+| Uniform error | Catch every error from key creation, signing and verification and return one error |
+
+### Do not mix the two signing paths
+
+CryptoKit and the Security framework (`SecKeyCreateSignature` with an ECDSA algorithm constant) can produce different signature encodings for the same key. Pick one path per key and use it for every sign and verify. See [this Apple Developer Forums thread](https://developer.apple.com/forums/thread/747176) for the difference. For a CryptoKit enclave key, stay on `SecureEnclave.P256.Signing`.
+
 ## Mapping practice rules to iOS
 
 | Rule | iOS feature |
@@ -111,6 +148,9 @@ The Secure Enclave holds only P-256 keys, and cannot import a key. An RSA key ca
 | One key per purpose (Ed25519) | One wrapped seed and one Keychain item per purpose and key ID |
 | Wrap a software RSA key (RSA) | Wrap the exported private key with the Secure Enclave key and store only the wrapped bytes. See [RSA notes](#rsa-notes) |
 | Separate encryption and signing keys (RSA) | Two RSA key pairs, each with its own wrapped item and key ID |
+| Non-exportable signing key (ECDSA P-256) | `SecureEnclave.P256.Signing.PrivateKey`, kept as its `dataRepresentation` in a `ThisDeviceOnly` Keychain item. No wrapping |
+| Gate use on the user (ECDSA P-256) | The `SecAccessControl` passed at key creation, or an `LAContext` as `authenticationContext` |
+| Software signing key fallback (ECDSA P-256) | `P256.Signing.PrivateKey`, wrapped with a Secure Enclave key. Record software as the protection level |
 
 ## Wrap a key with the Secure Enclave
 
@@ -144,6 +184,10 @@ Use this for any exportable key the Secure Enclave cannot hold (an AES data key,
 - RSA: a wrapped RSA key is bound to its Secure Enclave key. If that key is lost or invalidated, re-provision a new RSA key and re-enroll the public key.
 - RSA: an exported private key and the rebuilt `SecKey` are plain data in app memory. Use them, then release them at once.
 - RSA: key generation can take seconds. Run it off the main thread, once, before the first use.
+- ECDSA P-256: a Secure Enclave key blob is bound to the device. Reinstall on a new device, restore, or `.biometryCurrentSet` invalidation loses it. Register a new public key: see the key-loss rule in [the practice](../practices/ecdsa-p256.md#key-handling).
+- ECDSA P-256: the Secure Enclave is missing in the Simulator and on some devices. Handle creation failure, and send the lower protection level rather than hiding it.
+- ECDSA P-256: a new CryptoKit Secure Enclave key is not stored anywhere on its own. Persist the `dataRepresentation` yourself, or the key is gone after the next launch.
+- ECDSA P-256: `P256.Signing.PrivateKey` and its `rawRepresentation` cannot be zeroed reliably. Create a software key only when signing and drop it at once.
 - Do not log keys, plaintext or ciphertext.
 
 ## Snippet
@@ -165,3 +209,6 @@ let suite = HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, ae
 - [RFC 8032: EdDSA](https://www.rfc-editor.org/rfc/rfc8032.html)
 - [`SecKey`](https://developer.apple.com/documentation/security/seckey)
 - [RFC 8017: PKCS #1 v2.2](https://www.rfc-editor.org/rfc/rfc8017.html)
+- [CryptoKit: `P256.Signing`](https://developer.apple.com/documentation/cryptokit/p256/signing)
+- [CryptoKit: `SecureEnclave.P256.Signing.PrivateKey`](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/signing/privatekey)
+- [FIPS 186-5: Digital Signature Standard](https://csrc.nist.gov/pubs/fips/186-5/final)

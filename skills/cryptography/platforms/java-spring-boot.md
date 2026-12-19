@@ -5,6 +5,7 @@ Platform reference for cryptography in server-side Java and Spring Boot. The rul
 - Practice: [HPKE](../practices/hpke.md)
 - Practice: [Ed25519](../practices/ed25519.md) (recipient only)
 - Practice: [RSA](../practices/rsa.md) (recipient only)
+- Practice: [ECDSA P-256](../practices/ecdsa-p256.md) (recipient only)
 
 ## Libraries and APIs
 
@@ -19,6 +20,8 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | Ed25519 verify (library) | [Bouncy Castle `Ed25519Signer`](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/signers/Ed25519Signer.html) | Use when the project's JDK is older than 15. TODO: confirm the strictness of the version you depend on |
 | RSA decrypt and verify (JDK) | `Cipher` (`RSA/ECB/OAEPPadding`) with an explicit `OAEPParameterSpec`, and `Signature` (`RSASSA-PSS`) with an explicit `PSSParameterSpec` | Always pass the spec. `OAEPWithSHA-256AndMGF1Padding` and `OAEPParameterSpec.DEFAULT` use SHA-1 for MGF1 (see [JDK-8022669](https://bugs.openjdk.org/browse/JDK-8022669) and [JDK-8284919](https://bugs.openjdk.org/browse/JDK-8284919)). TODO: confirm the `PSSParameterSpec` argument order and salt length in the JDK Javadoc |
 | RSA (library) | Bouncy Castle (`RSAEngine` with `OAEPEncoding`, `PSSSigner`) | Use when the JDK path is not enough. TODO: confirm the class names and constructor arguments against the Javadoc that matches your version |
+| ECDSA P-256 verify (JDK) | `Signature` with `SHA256withECDSAinP1363Format` (raw `r ‖ s`) or `SHA256withECDSA` (DER), `KeyFactory` `EC`, curve name `secp256r1` | Names are in the [standard algorithm names](https://docs.oracle.com/en/java/javase/21/docs/specs/security/standard-names.html). The page says the P1363 format is the concatenation of `r` and `s` in raw bytes. TODO: confirm the JDK release that added the P1363 names |
+| ECDSA P-256 verify (library) | Bouncy Castle (`ECDSASigner` with `ECPublicKeyParameters`, or its JCA provider) | Use when the project's JDK path is not enough. TODO: confirm the class names, and whether it validates the public key, against the Javadoc that matches your version |
 | Key custody | Secrets manager, KMS or HSM | TODO: add official links for the target environment. Do not keep private keys in `application.yml` or in source control. |
 
 Pick the JDK API when the project's Java version allows it, otherwise the library. Record the choice in the app, not here.
@@ -122,12 +125,42 @@ This server is the recipient. It **decrypts** wrapped keys and **verifies** sign
 | Decrypt key custody | KMS or HSM. TODO: confirm that the target service supports an RSA 3072 key with OAEP SHA-256 and the MGF1 hash you need before recommending one |
 | Rotation | New key ID encrypts; the old key only decrypts until retired, then is destroyed |
 
+## ECDSA P-256 verification on the server
+
+This server is the recipient (verifier). It holds registered public keys and verifies; the sender (signer) is a client app. Maps the steps in [the ECDSA P-256 verify rules](../practices/ecdsa-p256.md#verify-flow-recipient), [flow A and flow B](../practices/ecdsa-p256.md#flow-a-and-flow-b) to Spring Boot and Java. The challenge, freshness, replay and cleanup rows are the same as in [the Ed25519 verify table](#ed25519-verification-on-the-server).
+
+| Step | Spring Boot / Java |
+|------|--------------------|
+| Check the payload | Decode Base64. For raw, check the signature is exactly 64 bytes. For DER, check it is strict DER (see the encoding rows below). Check the body size, before any crypto call |
+| Load the registered key | Repository lookup by identifier and key ID. Require status active, and require the stored curve to be P-256. An unknown, revoked or retired key ends in the uniform error |
+| Decode the key | `KeyFactory.getInstance("EC")` with `X509EncodedKeySpec`. Then check the key is on `secp256r1`: compare the `ECParameterSpec` of the decoded `ECPublicKey` with the P-256 parameters from `AlgorithmParameters.getInstance("EC")` initialised with `ECGenParameterSpec("secp256r1")` |
+| Check the point | The JDK docs for `ECPublicKeySpec` and `KeyFactory` do not state that the point is checked to be on the curve (they state only that the point at infinity is rejected). MUST check it yourself: `y² ≡ x³ + ax + b (mod p)` with the P-256 parameters, and `x`, `y` in `[0, p-1]`. Do it at enrollment and again on load. TODO: confirm the current JDK behaviour in the release notes before removing the check |
+| Rebuild the signed message | Build the bytes in one shared method from server state (label, key ID, identifier, challenge, timestamp) and the request body. Never take them from fields the sender chose |
+| Verify raw | New `Signature` per call (not thread-safe): `SHA256withECDSAinP1363Format`, `initVerify` with the registered key, `update` with the rebuilt bytes, `verify` with the 64-byte signature |
+| Verify DER | Same with `SHA256withECDSA`. Reject a signature that is not strict DER before the call, because the JDK may accept encodings the practice rejects. TODO: confirm how the JDK treats BER and extra bytes |
+| `r` and `s` range | The practice requires rejecting `r` or `s` equal to 0 or not smaller than `n`. Check it in your own code for raw (split the 64 bytes into two `BigInteger`s) and do not rely on the JDK's behaviour |
+| Twin signature | Apply the contract policy. By default accept both `(r, s)` and `(r, n-s)`, and never treat the signature bytes as unique |
+| Use the content | Call the service method only after `verify` returns true |
+| One uniform error | Catch `SignatureException`, `InvalidKeyException`, `InvalidKeySpecException`, `IllegalArgumentException` and `RuntimeException` around the checks and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |
+
+### ECDSA P-256 public key registry
+
+| Rule | Spring Boot / Java |
+|------|--------------------|
+| Store the public key | The X.509 encoded bytes in a `byte[]` column, with key ID, owner, status, curve, protection level (reported at enrollment) and created-at |
+| Authenticated enrollment | Allow registration only on an authenticated endpoint, so the owner comes from the session and not from the request body |
+| Validate first | Run the decode, curve and point checks above before creating the challenge for proof of possession |
+| Proof of possession | Create a challenge, require a signature over it from the new key, and persist the key only after it verifies |
+| Protection level policy | Reject a software key for a flow that requires hardware. When proof is required, verify the attestation chain on the server. TODO: confirm the verification steps for the Android and Apple attestation formats before writing this code |
+| Rotation and revocation | Several active keys per owner. Revoking sets a status and keeps the row. A new public key for an existing owner is a new row and a new enrollment |
+
 ## Server-held signing keys
 
 Use this only if the server must sign something itself, such as a signed response. It is not the client flow.
 
 - Keep the private key in a KMS or HSM, loaded through a `@Configuration` bean. Never keep it in `application.yml` or in source control.
 - TODO: confirm that the target KMS or HSM supports Ed25519 before recommending one. If it does not, say so and ask the user how to proceed.
+- For ECDSA P-256, a KMS or HSM may return a DER signature. Convert to the contract encoding with the tested converter before sending it to a client that expects raw `r ‖ s`. TODO: confirm that the target service supports P-256 signing with SHA-256 and which encoding it returns.
 
 ## Gotchas
 
@@ -145,6 +178,11 @@ Use this only if the server must sign something itself, such as a signed respons
 - RSA: do not log wrapped keys, unwrapped keys, signatures or plaintext. Request-logging libraries can capture the body.
 - RSA: PSS signatures are randomized. Do not use signature bytes as a cache or deduplication key.
 - Ed25519: a valid signature is not authorization. Check that the signer may perform the action after `verify` succeeds.
+- ECDSA P-256: a valid signature is not authorization. Check that the signer may perform the action after `verify` succeeds.
+- ECDSA P-256: never use signature bytes as a cache or deduplication key. A signature has a twin that also verifies. Use the message ID.
+- ECDSA P-256: `SHA256withECDSA` (DER) and `SHA256withECDSAinP1363Format` (raw) differ only in encoding. A raw signature passed to the DER algorithm fails on every message, and the reverse. Test a payload from a real Android and iOS client before release.
+- ECDSA P-256: if Bouncy Castle is registered as a provider, name the provider when you create the `Signature` and the `KeyFactory`, so the behaviour does not change with provider order.
+- ECDSA P-256: do not log signatures, challenges or message bodies.
 
 ## References
 
@@ -154,6 +192,9 @@ Use this only if the server must sign something itself, such as a signed respons
 - [JEP 339: Edwards-Curve Digital Signature Algorithm (EdDSA)](https://openjdk.org/jeps/339)
 - [Bouncy Castle `Ed25519Signer` Javadoc](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/signers/Ed25519Signer.html)
 - [RFC 8032: EdDSA](https://www.rfc-editor.org/rfc/rfc8032.html)
+- [Java security standard algorithm names](https://docs.oracle.com/en/java/javase/21/docs/specs/security/standard-names.html)
+- [`ECPublicKeySpec`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/security/spec/ECPublicKeySpec.html)
+- [FIPS 186-5: Digital Signature Standard](https://csrc.nist.gov/pubs/fips/186-5/final)
 - [JEP 452: Key Encapsulation Mechanism API](https://openjdk.org/jeps/452)
 - [JEP 510: Key Derivation Function API](https://openjdk.org/jeps/510)
 - [JDK-8325448: Hybrid Public Key Encryption](https://bugs.openjdk.org/browse/JDK-8325448)
