@@ -1,12 +1,12 @@
 # AES: Symmetric Encryption
 
-Rules for encrypting data with AES in an authenticated mode ([NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), [RFC 5116](https://www.rfc-editor.org/rfc/rfc5116.html)). This file is independent of any language, library or platform. For platform notes, see the files in `../platforms/`.
+Best practice for encrypting data with AES in an authenticated mode ([NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), [RFC 5116](https://www.rfc-editor.org/rfc/rfc5116.html)). This file is independent of any language, library or platform. For platform notes, see the files in `../platforms/`.
+
+This file holds only the cryptography. What goes into `aad` (labels, key IDs, identifiers, sequence numbers), the version byte and key ID in the payload, and key distribution rules are the contract of the app that uses the cipher. They are in [the AES contract](../contracts/aes.md), and a library MUST NOT impose them. A library encrypts and decrypts with the `aad` bytes it is given.
 
 Both sides hold the same key. AES does not distribute keys: agree on one with a key-exchange scheme (for example [HPKE](hpke.md)) or provision it securely.
 
 ## Suite and mode
-
-Use one suite and write it into the API contract between the parties.
 
 | Item | Choice |
 |------|--------|
@@ -20,66 +20,30 @@ Use one suite and write it into the API contract between the parties.
 - MUST use a vetted implementation. Never build the scheme from raw blocks, or write your own padding, chaining or MAC.
 - SHOULD use a misuse-resistant AEAD when unique nonces cannot be guaranteed.
 
-## Payload layout
+## Sealed output
 
-Fix one layout in the contract and keep it identical on both sides, for example:
+The cryptographic output is the nonce, the ciphertext and the tag:
 
 ```text
-| version (1 byte) | nonce (12 bytes) | ciphertext (message length) | tag (16 bytes) |
+| nonce (12 bytes) | ciphertext (message length) | tag (16 bytes) |
 ```
 
 - The nonce is not secret. Send it with the ciphertext.
-- The version or key ID lets you rotate keys and change the suite later.
-- The payload length shows the message length. Pad the message if the length is sensitive.
+- A library SHOULD return this form and accept it back, without a version byte, key ID or label. Anything the app adds around it is its [contract](../contracts/aes.md#payload-layout).
+- The output length shows the message length. Pad the message if the length is sensitive.
 
-## Encrypt flow (sender)
-
-```mermaid
-sequenceDiagram
-    participant A as Application
-    participant K as Key store
-    A->>K: 1. get key (by key ID)
-    A->>A: 2. generate unique nonce
-    A->>A: 3. build aad (context, ids, version)
-    A->>A: 4. encrypt plaintext with key, nonce, aad
-    A->>A: 5. assemble payload (version, nonce, ciphertext, tag)
-    A->>A: 6. wipe plaintext buffer
-```
+## Encrypt
 
 - MUST use a new nonce for every message. Reuse under one key breaks confidentiality and authenticity.
-- MUST wipe plaintext buffers after use.
+- MUST authenticate the `aad` bytes the caller passes, unchanged. A library MUST NOT add to them or build them.
+- MUST reject a key that is not 256 bits.
+- MUST wipe plaintext buffers after use, where the platform allows it.
 
-## Decrypt flow (recipient)
+## Decrypt
 
-```mermaid
-sequenceDiagram
-    participant S as Sender
-    participant R as Recipient
-    participant K as Key store
-    S->>R: payload
-    R->>R: 1. check payload length and version
-    R->>K: 2. load key by key ID
-    R->>R: 3. rebuild aad as the sender built it
-    R->>R: 4. open: verify tag, then decrypt
-    R->>R: 5. use plaintext, then wipe it
-    R-->>S: result (one uniform error on any failure)
-```
-
-- MUST reject a payload shorter than nonce + tag, an unknown version, or an unknown or retired key.
+- MUST reject an input shorter than nonce + tag before calling the library.
 - MUST NOT use plaintext before the tag is verified.
-
-## Binding with aad
-
-`aad` is authenticated, not encrypted. A change to it makes decryption fail.
-
-| Bind | Why |
-|------|-----|
-| Flow label and version, such as `<app>/v1/<flow>` | A payload for one flow cannot be opened in another |
-| Owner or record identifier | A ciphertext cannot be moved to another record |
-| Key ID and suite | The reader cannot be tricked into another key or suite |
-
-- MUST use a different label per flow.
-- Both sides MUST build `aad` byte-for-byte the same way.
+- MUST open with the same `aad` bytes that were used to seal.
 
 ## Nonce rules
 
@@ -89,9 +53,9 @@ sequenceDiagram
 | Counter | One writer, durable state | A reset after restart, restore or clone repeats nonces |
 
 - MUST generate random nonces from a cryptographically secure source.
-- If the key store or the library creates the nonce, MUST read it from the encrypt output and send it in the payload. MUST NOT supply your own.
+- If the key store or the library creates the nonce, MUST read it from the encrypt output and send it with the ciphertext. MUST NOT supply your own.
 - MUST NOT share a key and a counter across devices or processes.
-- MUST define a message limit per key and rotate before it.
+- MUST define a message limit per key and rotate before it. A library cannot count messages for the caller: say so in its documentation.
 
 ## Key handling
 
@@ -106,18 +70,19 @@ sequenceDiagram
 - To keep an exportable data key at rest, wrap it with a non-exportable key and store only the wrapped form. The wrapping key MAY be asymmetric when the store has no non-exportable symmetric keys.
 - If the data key must stay in the secure store itself, limit its accessibility to this device and to the unlocked state, and do not sync it to other devices.
 - SHOULD require user authentication to use a high-value key, when the store supports it.
-- Treat a lost or invalidated key (reinstall, restore, enrollment change) as unrecoverable data. MUST define a recovery or re-provision path, and MUST NOT keep encrypted data as the only copy.
-- Give every key an ID and a lifetime, and write the key ID into the payload.
+- Treat a lost or invalidated key (reinstall, restore, enrollment change) as unrecoverable data. MUST NOT keep encrypted data as the only copy.
 - On rotation, encrypt new data with the new key, keep the old key only to decrypt, re-encrypt old data, then destroy the old key. Rotate at once if a key may be exposed.
-- Wipe keys from memory after use.
+- Wipe keys from memory after use, where the platform allows it.
 
 ## What AES does not give you
+
+Each of these is the caller's job. The [contract](../contracts/aes.md) says how.
 
 | Property | Consequence |
 |----------|-------------|
 | No sender identity | Anyone with the key can create a valid message. Use a key per party, or sign |
-| No replay protection | Put a message ID or counter in `aad` and reject repeats |
-| No ordering or completeness | Put a sequence number in `aad` to detect drops, reorder and truncation |
+| No replay protection | The caller adds a message ID or counter to `aad` and rejects repeats |
+| No ordering or completeness | The caller adds a sequence number to `aad` |
 | No length hiding | Pad when length is sensitive |
 
 ## Large data and streams
@@ -134,18 +99,16 @@ sequenceDiagram
 
 ## Checklist
 
-- [ ] Suite, mode, payload layout and `aad` are written in the contract
 - [ ] Authenticated mode, 256-bit key, 96-bit nonce, 128-bit tag
+- [ ] The library authenticates the caller's `aad` unchanged and adds no label, key ID or version
 - [ ] Key from a secure random source or key derivation, never a raw password
-- [ ] Nonce unique per message, and a message limit per key is defined
-- [ ] `aad` binds the flow label, identifier and key ID
-- [ ] Payload has a version and key ID, and its length is checked before opening
+- [ ] Nonce unique per message, made by the library, never supplied
+- [ ] Input length is checked before opening
 - [ ] Plaintext used only after the tag is verified
 - [ ] One uniform error for all failures
 - [ ] Keys in a secure store, never in source or logs
-- [ ] Rotation and retirement plan exists
 - [ ] Large data is chunked with index and final flag bound
-- [ ] Failure-case tests exist: wrong key, wrong `aad`, changed byte, short payload, truncated tag, unknown version
+- [ ] Failure-case tests exist: wrong key, wrong `aad`, changed byte, short input, truncated tag
 
 ## Platform implementations
 

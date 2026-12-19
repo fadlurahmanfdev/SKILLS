@@ -16,6 +16,8 @@ skills/<skill-name>/
 ├── SKILL.md          # entry point and switcher only
 ├── practices/        # what to do, independent of any language or platform
 │   └── <topic>.md
+├── contracts/        # what an app defines around a scheme, owned by the app and not by a library
+│   └── <topic>.md
 └── platforms/        # how to do it on one platform
     └── <platform>.md
 ```
@@ -40,6 +42,16 @@ Best practices that stay true in any language.
 - Test (multi-platform skills): if the app were rewritten in another language, the file would still be correct.
 - One file per topic or scheme. Do not create practices the user did not ask for.
 
+### `contracts/`
+
+What the parties of one app agree on around a scheme: labels, key IDs, identifiers, message and `aad` layouts, payload formats, challenge and replay flows, key registration. A library does not own any of it.
+
+- MUST NOT mix a contract rule into a `practices/` file, or a cryptographic rule into a `contracts/` file. Link between them instead.
+- A practice that needs context bytes says the caller supplies them and links to the contract file. It MUST NOT say what they contain.
+- A library built from a practice MUST use the caller's bytes (message, `aad`, `info`, salt) unchanged. It MUST NOT add a label, a key ID, a version or a layout of its own.
+- Same rules as `practices/`: no language, library, class or method names, no example project names, neutral placeholders such as `<app>/v1/<flow>`.
+- One file per scheme, named like its practice file. Open with a statement that the contract belongs to the app, then a "Decisions to write down" list and a checklist.
+
 ### `platforms/`
 
 Material specific to one platform.
@@ -63,7 +75,8 @@ Material specific to one platform.
 
 - [ ] Folder name equals frontmatter `name`
 - [ ] If the skill has `practices/` or `platforms/`, `SKILL.md` only routes and every file it names exists
-- [ ] In multi-platform skills, `practices/` mentions no language, library or platform API
+- [ ] In multi-platform skills, `practices/` and `contracts/` mention no language, library or platform API
+- [ ] `practices/` holds no contract rule (label, key ID, identifier, layout, flow) and `contracts/` holds no cryptographic rule
 - [ ] `platforms/` files link to their practices and to official docs
 - [ ] Every relative link resolves
 - [ ] No vendor-specific wording in skill content

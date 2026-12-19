@@ -35,12 +35,12 @@ Pick the platform API when `minSdk` allows it, otherwise a library. Record the c
 
 ## AES client notes
 
-Maps the rules in [the AES encrypt flow](../practices/aes.md#encrypt-flow-sender) and [decrypt flow](../practices/aes.md#decrypt-flow-recipient) to Android.
+Maps the rules in [the AES practice](../practices/aes.md#encrypt) to Android. The version byte, key ID, label and `aad` contents are the app's [contract](../contracts/aes.md), not part of the library.
 
 | Rule | Android |
 |------|---------|
-| Store-generated nonce | After `Cipher.init` in encrypt mode, read `cipher.iv` and put it in the payload. Do not set your own IV |
-| Open with the sent nonce | Init decrypt mode with `GCMParameterSpec(128, iv)` using the nonce from the payload |
+| Store-generated nonce | After `Cipher.init` in encrypt mode, read `cipher.iv` and return it with the ciphertext. Do not set your own IV |
+| Open with the sent nonce | Init decrypt mode with `GCMParameterSpec(128, iv)` using the nonce that came with the ciphertext |
 | Bind `aad` | Call `cipher.updateAAD(...)` before `doFinal`, with the same bytes on both sides |
 | Tag layout | `doFinal` returns `ciphertext ‖ tag` for encrypt and expects the same for decrypt |
 | Uniform error | Catch `AEADBadTagException` and every other failure of `doFinal` and return one error |
@@ -49,26 +49,26 @@ Maps the rules in [the AES encrypt flow](../practices/aes.md#encrypt-flow-sender
 
 ## HPKE client notes
 
-Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-sender) to Android.
+Maps the rules in [the HPKE practice](../practices/hpke.md#seal-and-open) to Android. The `info` and `aad` contents are the app's [contract](../contracts/hpke.md).
 
 | Rule | Android |
 |------|---------|
 | Validate the recipient public key | Base64-decode it and check the length (32 bytes for X25519) before creating the sender context |
 | Fresh ephemeral key per message | Create a new sender context for every message, with the platform API or the chosen library. Do not cache or share a context |
-| Same `info` as the recipient | Build `info` from a constant per flow, with `toByteArray(Charsets.UTF_8)` |
+| Use the caller's `info` | Pass the `ByteArray` the app built, unchanged |
 | Encode the payload | `Base64.NO_WRAP` over the returned bytes |
 | Wipe plaintext | Keep the secret as a `ByteArray` and `fill(0)` it in a `finally` block |
 | No logging | Do not log keys, plaintext or ciphertext |
 
 ## Ed25519 client notes
 
-Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sender) to Android. This file covers the sender (signer) only; the recipient is on the server.
+Maps the rules in [the Ed25519 practice](../practices/ed25519.md#signing) to Android. The signed-message layout is the app's [contract](../contracts/ed25519.md). This file covers the sender (signer) only; the recipient is on the server.
 
 | Rule | Android |
 |------|---------|
 | Public key comes from the private key | Use the library's key pair or key handle, which derives the public key. Never pass a public key to the sign call |
 | Deterministic signing | Do not set any nonce or random parameter. Call the library's `sign` with the message only |
-| Sign the exact bytes | Build the signed message as a `ByteArray` (length-prefixed fields) and sign that value |
+| Sign the exact bytes | Sign the `ByteArray` the caller passes, unchanged. The app builds it, not the signer |
 | Own-signature check | Verify with the matching public key right after signing, for high-value keys |
 | Signature and key length | A signature is 64 bytes and a public key is 32 bytes. Check both before verifying |
 | Verification profile | TODO: confirm whether the chosen library rejects a scalar half not smaller than the group order and small-order points. Until confirmed, check the length and scalar range yourself |
@@ -120,7 +120,7 @@ TODO: confirm on the official reference which Keystore tiers (StrongBox, TEE) li
 
 ## ECDSA P-256 client notes
 
-Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#sign-flow-sender) to Android. This file covers the sender (signer) only; the recipient is on the server.
+Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing) to Android. The signed-message layout is the app's [contract](../contracts/ecdsa-p256.md). This file covers the sender (signer) only; the recipient is on the server.
 
 ### Create the key
 
@@ -138,9 +138,9 @@ Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#
 
 | Rule | Android |
 |------|---------|
-| Hash once | `Signature.getInstance("SHA256withECDSA")` hashes inside the call. Pass the signed message bytes, never a digest of them |
+| Hash once | `Signature.getInstance("SHA256withECDSA")` hashes inside the call. Pass the message bytes, never a digest of them |
 | No nonce | Do not set any random or nonce parameter. The Keystore generates it |
-| Sign the exact bytes | Build the signed message as a `ByteArray` (length-prefixed fields) and call `update` with that value |
+| Sign the exact bytes | Call `update` with the `ByteArray` the caller passes, unchanged. The app builds it, not the signer |
 | Signature encoding | `Signature.sign()` for `SHA256withECDSA` returns a DER-encoded value in the JCA convention. TODO: confirm on the `Signature` reference and by a test on a real Keystore key. Convert to raw `r ‖ s` with the tested converter before sending when the contract is raw |
 | Own-signature check | Verify with the matching public key right after signing, for high-value keys |
 | Uniform error | Catch `GeneralSecurityException` and every other failure and return one error |
@@ -149,7 +149,7 @@ Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#
 
 ## ECDH and HKDF client notes
 
-Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to Android. This file covers the sender only; the recipient is on the server. In [Flow A](../practices/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral, so no Keystore key is needed. A Keystore agreement key is for a device that is itself the recipient.
+Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to Android. This file covers the sender only; the recipient is on the server. In [Flow A](../contracts/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral, so no Keystore key is needed. A Keystore agreement key is for a device that is itself the recipient.
 
 ### Agree and derive (sender)
 
@@ -160,7 +160,7 @@ Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md)
 | Validate the recipient key (P-256) | Decode the contract encoding with `KeyFactory` (`EC`) and `X509EncodedKeySpec`, or from an uncompressed point with `ECPublicKeySpec`. Then apply the checks in the [verification profile](../practices/ecdsa-p256.md#verification-profile): curve, range and on-curve. TODO: confirm whether the Android provider checks that the point is on the curve; until then check it in your own code |
 | Agree | `KeyAgreement.getInstance("ECDH")` or `"XDH"`, `init(privateKey)`, `doPhase(publicKey, true)`, then `generateSecret()` returning a `ByteArray`. Do not use the overload that returns a `SecretKey` |
 | Length and all-zero checks | X25519: end the exchange when `MessageDigest.isEqual(secret, ByteArray(32))` is true. P-256: require 32 bytes. TODO: confirm whether the provider already rejects an all-zero X25519 result |
-| `info` bytes | One shared function builds the length-prefixed fields. Put public keys in canonical form: X25519 raw 32 bytes, P-256 uncompressed 65 bytes. `getEncoded()` returns X.509, which is not the canonical form |
+| `info` bytes | Pass the `ByteArray` the app built, unchanged. When the app puts a public key in `info`, the canonical forms are X25519 raw 32 bytes and P-256 uncompressed 65 bytes. `getEncoded()` returns X.509, which is not canonical |
 | Public key for the payload | X25519: the `XECPublicKey` `u` value as 32 little-endian bytes. P-256: `0x04 ‖ x ‖ y` from `ECPublicKey.w`, each coordinate left-padded to 32 bytes. Test both against the server |
 | Derive | HKDF-SHA256 from the libraries table, with the contract salt, one call per key, each with its own `info` |
 | Wipe | `fill(0)` the secret, the derived key bytes and the `info` buffer in a `finally` block. `SecretKeySpec` copies its input, so wipe both |

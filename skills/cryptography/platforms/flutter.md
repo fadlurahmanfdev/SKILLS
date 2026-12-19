@@ -48,7 +48,7 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 
 ## Ed25519 notes
 
-Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sender) to Flutter. This file covers the sender (signer) only; the recipient is on the server. The key is software, wrapped by a native non-exportable key: read the Ed25519 notes in [Android / Kotlin](kotlin.md#ed25519-client-notes) and [iOS / Swift](swift.md#ed25519-notes).
+Maps the sender rules in [the sign flow](../practices/ed25519.md#signing) to Flutter. This file covers the sender (signer) only; the recipient is on the server. The key is software, wrapped by a native non-exportable key: read the Ed25519 notes in [Android / Kotlin](kotlin.md#ed25519-client-notes) and [iOS / Swift](swift.md#ed25519-notes).
 
 | Rule | Flutter |
 |------|---------|
@@ -56,7 +56,7 @@ Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sende
 | Prefer signing natively | When the key is held natively, pass the message bytes to the plugin and receive only the signature bytes. The seed does not enter Dart |
 | Pure Dart signing | Use it only when the native layer cannot sign. Take the seed from the plugin for one call, sign, then overwrite the `Uint8List` |
 | Public key comes from the private key | Use the key pair object the package returns. Never build a key pair from two separate inputs |
-| Sign the exact bytes | Build the signed message as a `Uint8List` (length-prefixed fields) and sign that value |
+| Sign the exact bytes | Sign the `Uint8List` the app passes, unchanged. The app builds it, not the plugin |
 | Signature and key length | Check 64 and 32 bytes before verifying, in Dart as well as native |
 | Verification profile | Apply the same extra checks as the platform files until the package's behaviour is confirmed (see the libraries table) |
 | Uniform error | Map every native and Dart failure to one error type before it reaches the UI |
@@ -84,7 +84,7 @@ Maps the sender rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md) 
 | Private key stays native | Create, store and sign in the plugin. Dart sends the message bytes and a key alias, and receives only the signature bytes |
 | Return the key facts | The native layer returns the public key (contract encoding), the key ID and the protection level (hardware or software, and attestation when the policy needs it). Dart sends them at enrollment |
 | One signature encoding | Android and iOS return different encodings by default. The plugin converts to the contract encoding in each native layer, with the tested converter, so Dart always receives the same bytes. Dart never re-encodes |
-| Same signed message on both platforms | Build the signed message once, as a `Uint8List` (length-prefixed fields), and pass it to the native signer. Do not let each platform assemble it |
+| Same bytes on both platforms | The app passes the message as a `Uint8List` to the native signer. The plugin does not assemble or label it, so both platforms sign the same bytes |
 | Pure Dart | Only for a software key, and only when no native path exists. Take the wrapped key from the plugin for one call, sign, then overwrite the `Uint8List` |
 | Signature and key checks | Check the signature length (64 bytes for raw) and the public key encoding before verifying, in Dart as well as native |
 | No nonce | Never pass a nonce or random value into the signing call, native or Dart |
@@ -97,13 +97,13 @@ Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md)
 | Rule | Flutter |
 |------|---------|
 | One layer does the whole exchange | Agree, derive and seal in one native call (or all in Dart). Dart sends the recipient public key, the `info` bytes and the message, and receives the sender public key and the payload. The shared secret and the derived key never cross the channel |
-| Build `info` once | Dart builds the length-prefixed `info` as a `Uint8List` and passes it down. Do not let each platform assemble it, or the keys differ on one platform |
+| Pass `info` through | The app passes `info` as a `Uint8List`. The plugin does not assemble or label it, so the keys do not differ between platforms |
 | Public key encodings | The plugin converts to the contract encodings in each native layer, with one tested converter. Dart sees only contract bytes. Android and iOS return different public key forms by default |
 | Fresh key per exchange | The plugin creates a new ephemeral key pair for every call and keeps no state between calls |
 | Validation | Check the length and encoding in Dart as well as native. The checks in the practice apply in every layer |
 | Hardware key | Only a device that is the recipient needs one. The plugin holds it behind an alias, and only the public key and the protection level cross the channel |
 | Pure Dart | Only for a software ephemeral key when no native path exists. Overwrite every `Uint8List` after use |
-| Same result on every platform | Run the end-to-end test vector from the contract on Android, iOS, Dart and the server. A mismatch means one side builds `info`, the salt or an encoding differently |
+| Same result on every platform | Run the app's end-to-end test vector on Android, iOS, Dart and the server. A mismatch means one side builds `info`, the salt or an encoding differently |
 | Uniform error | Map every native and Dart failure to one error type before it reaches the UI |
 
 ## Gotchas

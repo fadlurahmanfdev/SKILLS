@@ -8,6 +8,8 @@ Platform reference for cryptography in server-side Java and Spring Boot. The rul
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md) (recipient only)
 - Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md) (recipient only)
 
+The server sections below show how Spring Boot enforces the app's contract (challenge store, replay store, key registry, message layouts). The contract itself is in [`../contracts/`](../contracts/ed25519.md), and the values come from it. Nothing here is part of a crypto library.
+
 ## Libraries and APIs
 
 Prefer a vetted implementation. Do not build a scheme from raw primitives.
@@ -43,7 +45,7 @@ Pick the JDK API when the project's Java version allows it, otherwise the librar
 
 ## HPKE verification on the server
 
-Maps the steps in [the verify flow](../practices/hpke.md#verify-flow-recipient) to Spring Boot and Java.
+Maps the steps in [the verify flow](../contracts/hpke.md#verify-flow-recipient) to Spring Boot and Java.
 
 | Step | Spring Boot / Java |
 |------|--------------------|
@@ -58,7 +60,7 @@ Maps the steps in [the verify flow](../practices/hpke.md#verify-flow-recipient) 
 
 ## Ed25519 verification on the server
 
-This server is the recipient (verifier). It holds registered public keys and verifies; the sender (signer) is a client app. Maps the steps in [the verify flow](../practices/ed25519.md#verify-flow-recipient), [flow A](../practices/ed25519.md#flow-a-challenge-response-proof-of-key-possession) and [flow B](../practices/ed25519.md#flow-b-signed-payload) to Spring Boot and Java.
+This server is the recipient (verifier). It holds registered public keys and verifies; the sender (signer) is a client app. Maps the steps in [the verify flow](../contracts/ed25519.md#verify-flow-recipient), [flow A](../contracts/ed25519.md#flow-a-challenge-response-proof-of-key-possession) and [flow B](../contracts/ed25519.md#flow-b-signed-payload) to Spring Boot and Java.
 
 | Step | Spring Boot / Java |
 |------|--------------------|
@@ -67,7 +69,7 @@ This server is the recipient (verifier). It holds registered public keys and ver
 | Consume the challenge | Same atomic update as the HPKE row: a JPA `@Modifying` update that returns the row count, and continue only when it is `1`. Consume even if verification fails. See [HPKE verification on the server](#hpke-verification-on-the-server) |
 | Check freshness and replay | Compare `Instant.now()` with the expiry after consuming. For signed payloads, insert the message ID under a unique constraint, or into a cache with a TTL, and treat a duplicate as a replay |
 | Clean up | Delete expired challenge rows and message IDs in a `@Scheduled` job |
-| Rebuild the signed message | Build the bytes in one shared method from server state (label, key ID, identifier, challenge, timestamp) and the request body. Never take the label, challenge or identifier from request fields that the sender chose |
+| Rebuild the signed message | Build the bytes in one shared method, with the layout from your [contract](../contracts/ed25519.md#signed-message), from server state and the request body. Never take the label, challenge or identifier from request fields that the sender chose |
 | Verify | Create a new `Signature` per call (it is not thread-safe), `initVerify` with the registered key, `update` with the rebuilt bytes, then `verify` with the 64-byte signature |
 | Use the content | Call the service method only after `verify` returns true, so the signed content never reaches business code earlier |
 | One uniform error | Catch `SignatureException`, `InvalidKeyException`, `IllegalArgumentException` and `RuntimeException` around the checks and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |
@@ -84,7 +86,7 @@ This server is the recipient (verifier). It holds registered public keys and ver
 
 ## RSA decryption and verification on the server
 
-This server is the recipient. It **decrypts** wrapped keys and **verifies** signatures. It never encrypts to a client, never signs client-facing data, and never creates keys for a client. The sender is the Android, iOS or Flutter app. Maps [the RSA decrypt flow](../practices/rsa.md#decrypt-flow-recipient) and the verify rules in [the RSA practice](../practices/rsa.md#sign-and-verify) to Spring Boot and Java.
+This server is the recipient. It **decrypts** wrapped keys and **verifies** signatures. It never encrypts to a client, never signs client-facing data, and never creates keys for a client. The sender is the Android, iOS or Flutter app. Maps [the RSA decrypt flow](../contracts/rsa.md#decrypt-flow-recipient) and the verify rules in [the RSA practice](../contracts/rsa.md#sign-and-verify) to Spring Boot and Java.
 
 ### Decrypt
 
@@ -94,7 +96,7 @@ This server is the recipient. It **decrypts** wrapped keys and **verifies** sign
 | Load the private key | By key ID from a KMS, HSM or secret store, through a `@Configuration` bean. An unknown or retired key ends in the uniform error. Never `application.yml` or source |
 | Unwrap | `Cipher` `RSA/ECB/OAEPPadding` in decrypt mode with an explicit `OAEPParameterSpec` set to the digest and MGF1 pair in the contract. Create a new `Cipher` per call. Never `PKCS1Padding` |
 | Check the unwrapped key | It MUST be exactly 32 bytes. Treat any other length as a failure with the same error |
-| Decrypt the data | AES-GCM with the unwrapped key and the same `aad`, as in [the AES practice](../practices/aes.md#decrypt-flow-recipient) (TODO: there is no Java AES section yet; use JCA `AES/GCM/NoPadding`) |
+| Decrypt the data | AES-GCM with the unwrapped key and the same `aad`, as in [the AES practice](../contracts/aes.md#decrypt-flow-recipient) (TODO: there is no Java AES section yet; use JCA `AES/GCM/NoPadding`) |
 | One uniform error | Catch `BadPaddingException`, `IllegalBlockSizeException`, `GeneralSecurityException` and `RuntimeException` around the whole sequence, and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |
 | Do not leak timing | Do the same work on every failure path where you can. Do not return early on a padding error before the AES step. Do not add a log line that names the failing step |
 | Rate limit | A rate limiter per source (for example in a filter) on the decrypt endpoint, and an alert on repeated failures |
@@ -126,14 +128,14 @@ This server is the recipient. It **decrypts** wrapped keys and **verifies** sign
 | Rule | Spring Boot / Java |
 |------|--------------------|
 | Store the public key | X.509 encoded bytes, with key ID, owner, status, key size, protection level (reported at enrollment) and created-at |
-| Enrollment | Authenticated session, then proof of possession: the new key signs an enrollment challenge before it is stored (see [public key registration](../practices/ed25519.md#public-key-registration)) |
+| Enrollment | Authenticated session, then proof of possession: the new key signs an enrollment challenge before it is stored (see [public key registration](../contracts/ed25519.md#public-key-registration)) |
 | Reject small keys | A key below 2048 bits is rejected at enrollment. Keep 2048 keys from the fallback only if the contract allows them |
 | Decrypt key custody | KMS or HSM. TODO: confirm that the target service supports an RSA 3072 key with OAEP SHA-256 and the MGF1 hash you need before recommending one |
 | Rotation | New key ID encrypts; the old key only decrypts until retired, then is destroyed |
 
 ## ECDSA P-256 verification on the server
 
-This server is the recipient (verifier). It holds registered public keys and verifies; the sender (signer) is a client app. Maps the steps in [the ECDSA P-256 verify rules](../practices/ecdsa-p256.md#verify-flow-recipient), [flow A and flow B](../practices/ecdsa-p256.md#flow-a-and-flow-b) to Spring Boot and Java. The challenge, freshness, replay and cleanup rows are the same as in [the Ed25519 verify table](#ed25519-verification-on-the-server).
+This server is the recipient (verifier). It holds registered public keys and verifies; the sender (signer) is a client app. Maps the steps in [the ECDSA P-256 verify rules](../contracts/ed25519.md#verify-flow-recipient), [flow A and flow B](../contracts/ecdsa-p256.md) to Spring Boot and Java. The challenge, freshness, replay and cleanup rows are the same as in [the Ed25519 verify table](#ed25519-verification-on-the-server).
 
 | Step | Spring Boot / Java |
 |------|--------------------|
@@ -141,7 +143,7 @@ This server is the recipient (verifier). It holds registered public keys and ver
 | Load the registered key | Repository lookup by identifier and key ID. Require status active, and require the stored curve to be P-256. An unknown, revoked or retired key ends in the uniform error |
 | Decode the key | `KeyFactory.getInstance("EC")` with `X509EncodedKeySpec`. Then check the key is on `secp256r1`: compare the `ECParameterSpec` of the decoded `ECPublicKey` with the P-256 parameters from `AlgorithmParameters.getInstance("EC")` initialised with `ECGenParameterSpec("secp256r1")` |
 | Check the point | The JDK docs for `ECPublicKeySpec` and `KeyFactory` do not state that the point is checked to be on the curve (they state only that the point at infinity is rejected). MUST check it yourself: `y² ≡ x³ + ax + b (mod p)` with the P-256 parameters, and `x`, `y` in `[0, p-1]`. Do it at enrollment and again on load. TODO: confirm the current JDK behaviour in the release notes before removing the check |
-| Rebuild the signed message | Build the bytes in one shared method from server state (label, key ID, identifier, challenge, timestamp) and the request body. Never take them from fields the sender chose |
+| Rebuild the signed message | Build the bytes in one shared method, with the layout from your [contract](../contracts/ecdsa-p256.md), from server state and the request body. Never take them from fields the sender chose |
 | Verify raw | New `Signature` per call (not thread-safe): `SHA256withECDSAinP1363Format`, `initVerify` with the registered key, `update` with the rebuilt bytes, `verify` with the 64-byte signature |
 | Verify DER | Same with `SHA256withECDSA`. Reject a signature that is not strict DER before the call, because the JDK may accept encodings the practice rejects. TODO: confirm how the JDK treats BER and extra bytes |
 | `r` and `s` range | The practice requires rejecting `r` or `s` equal to 0 or not smaller than `n`. Check it in your own code for raw (split the 64 bytes into two `BigInteger`s) and do not rely on the JDK's behaviour |
@@ -162,7 +164,7 @@ This server is the recipient (verifier). It holds registered public keys and ver
 
 ## ECDH and HKDF on the server
 
-This server is the recipient. It issues the recipient key pair and challenge, and derives the key; the sender is a client app. Maps the steps in [Flow A](../practices/ecdh-hkdf.md#flow-a-one-shot-exchange) and [Flow B](../practices/ecdh-hkdf.md#flow-b-authenticated-session) to Spring Boot and Java. The load, atomic consume, expiry and cleanup rows are the same as in [the HPKE verify table](#hpke-verification-on-the-server).
+This server is the recipient. It issues the recipient key pair and challenge, and derives the key; the sender is a client app. Maps the steps in [Flow A](../contracts/ecdh-hkdf.md#flow-a-one-shot-exchange) and [Flow B](../contracts/ecdh-hkdf.md#flow-b-authenticated-session) to Spring Boot and Java. The load, atomic consume, expiry and cleanup rows are the same as in [the HPKE verify table](#hpke-verification-on-the-server).
 
 | Step | Spring Boot / Java |
 |------|--------------------|
@@ -172,9 +174,9 @@ This server is the recipient. It issues the recipient key pair and challenge, an
 | Validate the sender key (X25519) | Reverse the 32 little-endian bytes into a `BigInteger` and build the key with `KeyFactory` (`XDH`) and `XECPublicKeySpec(NamedParameterSpec.X25519, u)`. TODO: confirm on the `XECPublicKeySpec` Javadoc |
 | Validate the sender key (P-256) | Split `x` and `y`, build an `ECPoint` and an `ECPublicKeySpec` with the P-256 parameters, then run the range and on-curve checks from [the ECDSA P-256 rows](#ecdsa-p-256-verification-on-the-server). Do not assume the JDK checks the point |
 | Agree | A new `KeyAgreement` per call (`XDH` or `ECDH`): `init(recipientPrivateKey)`, `doPhase(senderPublicKey, true)`, `generateSecret()` as `byte[]`. X25519: reject an all-zero result with `MessageDigest.isEqual`. P-256: require 32 bytes, and left-pad if a `BigInteger` path trimmed leading zero bytes |
-| Rebuild salt and `info` | One shared method, from server state and the parsed keys. Encode the sender public key from the parsed key into the canonical form (X25519 raw, P-256 uncompressed), never copy the received bytes. Never take any field from what the sender chose |
+| Rebuild salt and `info` | One shared method with the layout from your [contract](../contracts/ecdh-hkdf.md#salt-and-info), from server state and the parsed keys. Encode the sender public key from the parsed key into the canonical form (X25519 raw, P-256 uncompressed), never copy the received bytes. Never take any field from what the sender chose |
 | Derive | JDK 25 and later: the `KDF` API. Older JDK: Bouncy Castle `HKDFBytesGenerator`. One call per key, each with its own `info`. A new instance per call |
-| Open | `Cipher` (`AES/GCM/NoPadding`) with `GCMParameterSpec(128, nonce)` and `updateAAD`, as in the [AES practice](../practices/aes.md#decrypt-flow-recipient) |
+| Open | `Cipher` (`AES/GCM/NoPadding`) with `GCMParameterSpec(128, nonce)` and `updateAAD`, as in the [AES practice](../contracts/aes.md#decrypt-flow-recipient) |
 | Delete the private key | Delete the row on success, and delete expired rows from a `@Scheduled` job |
 | Wipe | `Arrays.fill` on the secret, the derived key bytes and the decrypted private key bytes in a `finally` block |
 | One uniform error | Catch `GeneralSecurityException`, `IllegalArgumentException` and `RuntimeException` around the steps and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |

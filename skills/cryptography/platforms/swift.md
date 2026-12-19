@@ -31,12 +31,12 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 
 ## AES notes
 
-Maps the rules in [the AES encrypt flow](../practices/aes.md#encrypt-flow-sender) and [decrypt flow](../practices/aes.md#decrypt-flow-recipient) to iOS.
+Maps the rules in [the AES practice](../practices/aes.md#encrypt) to iOS. The version byte, key ID, label and `aad` contents are the app's [contract](../contracts/aes.md), not part of the library.
 
 | Rule | iOS |
 |------|-----|
 | Library-generated nonce | Omit `nonce:` in `seal`. CryptoKit creates a random 12-byte nonce; read it from the returned `SealedBox` |
-| Payload layout | `SealedBox.combined` is `nonce ‖ ciphertext ‖ tag` (12-byte nonce only). Prepend the version byte yourself |
+| Sealed output | `SealedBox.combined` is `nonce ‖ ciphertext ‖ tag` (12-byte nonce only). Return it as it is. A version byte or key ID in front is the app's contract |
 | Open from the payload | `AES.GCM.SealedBox(combined:)` then `open`. A short or malformed payload throws |
 | Bind `aad` | Pass the same bytes in `authenticating:` on both sides |
 | Uniform error | Catch every error from `SealedBox(combined:)` and `open` and return one error |
@@ -44,7 +44,7 @@ Maps the rules in [the AES encrypt flow](../practices/aes.md#encrypt-flow-sender
 
 ## HPKE notes
 
-Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-sender) to iOS.
+Maps the rules in [the HPKE practice](../practices/hpke.md#seal-and-open) to iOS. The `info` and `aad` contents are the app's [contract](../contracts/hpke.md).
 
 | Rule | iOS |
 |------|-----|
@@ -52,19 +52,19 @@ Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-se
 | Validate the recipient public key | Check the length (32 bytes), then `Curve25519.KeyAgreement.PublicKey(rawRepresentation:)`, which throws on invalid input |
 | Fresh ephemeral key per message | Create a new `HPKE.Sender` for every message. Do not reuse a sender or `encapsulatedKey` |
 | Payload layout | `sender.encapsulatedKey ‖ sender.seal(...)` (ciphertext and tag together). Check the length before building a `Recipient` |
-| Same `info` as the recipient | Constant `Data` per flow, built with `Data(label.utf8)` |
+| Use the caller's `info` | Pass the `Data` the app built, unchanged |
 | Bind `aad` | Pass it in `authenticating:` of `seal` and `open` |
 
 ## Ed25519 notes
 
-Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sender) to iOS. This file covers the sender (signer) only; the recipient is on the server.
+Maps the rules in [the Ed25519 practice](../practices/ed25519.md#signing) to iOS. The signed-message layout is the app's [contract](../contracts/ed25519.md). This file covers the sender (signer) only; the recipient is on the server.
 
 | Rule | iOS |
 |------|-----|
 | Generate the seed | `Curve25519.Signing.PrivateKey()` uses a secure random source. `rawRepresentation` is the 32-byte seed |
 | Public key comes from the private key | Read `privateKey.publicKey`. Never build a key pair from two separate inputs |
 | Deterministic signing | `signature(for:)` takes only the message. Do not look for a nonce parameter |
-| Sign the exact bytes | Build the signed message as `Data` (length-prefixed fields) and sign that value, not a re-encoded one |
+| Sign the exact bytes | Sign the `Data` the caller passes, unchanged. The app builds it, not the signer |
 | Own-signature check | `privateKey.publicKey.isValidSignature(sig, for: data)` right after signing |
 | Validate a recipient or registered public key | Check the length (32 bytes), then `Curve25519.Signing.PublicKey(rawRepresentation:)`, which throws on invalid input |
 | Signature length | A valid signature is 64 bytes. Check it before calling `isValidSignature` |
@@ -109,7 +109,7 @@ The Secure Enclave holds only P-256 keys, and cannot import a key. An RSA key ca
 
 ## ECDSA P-256 notes
 
-Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#sign-flow-sender) to iOS. This file covers the sender (signer) only; the recipient is on the server. Unlike Ed25519 and RSA, the Secure Enclave holds this key type, so the key can stay non-exportable and nothing needs wrapping.
+Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing) to iOS. The signed-message layout is the app's [contract](../contracts/ecdsa-p256.md). This file covers the sender (signer) only; the recipient is on the server. Unlike Ed25519 and RSA, the Secure Enclave holds this key type, so the key can stay non-exportable and nothing needs wrapping.
 
 ### Create and keep the key
 
@@ -127,9 +127,9 @@ Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#
 
 | Rule | iOS |
 |------|-----|
-| Hash once | `signature(for: data)` hashes with SHA-256 inside the call. Pass the signed message `Data`, never a digest of it. Use the digest overload only when the contract says so |
+| Hash once | `signature(for: data)` hashes with SHA-256 inside the call. Pass the message `Data`, never a digest of it. Use the digest overload only when the contract says so |
 | No nonce | `signature(for:)` takes only the message. Do not look for a nonce parameter |
-| Sign the exact bytes | Build the signed message as `Data` (length-prefixed fields) and sign that value, not a re-encoded one |
+| Sign the exact bytes | Sign the `Data` the caller passes, unchanged. The app builds it, not the signer |
 | Signature encoding | `ECDSASignature.rawRepresentation` is the raw form and `derRepresentation` the DER form. Use the one the contract names. TODO: confirm the raw size is 64 bytes by a test; the reference gives no byte sizes |
 | Public key bytes | `publicKey.derRepresentation` is the DER form for the registered key, `x963Representation` is the ANSI X9.63 form (the SEC 1 uncompressed point). TODO: confirm that `derRepresentation` is SubjectPublicKeyInfo by a test against the server |
 | Own-signature check | `privateKey.publicKey.isValidSignature(sig, for: data)` right after signing, for high-value keys |
@@ -143,7 +143,7 @@ CryptoKit and the Security framework (`SecKeyCreateSignature` with an ECDSA algo
 
 ## ECDH and HKDF notes
 
-Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to iOS. This file covers the sender only; the recipient is on the server. In [Flow A](../practices/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral. A Secure Enclave agreement key is for a device that is itself the recipient, and only P-256 is possible there.
+Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to iOS. This file covers the sender only; the recipient is on the server. In [Flow A](../contracts/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral. A Secure Enclave agreement key is for a device that is itself the recipient, and only P-256 is possible there.
 
 ### Agree and derive (sender)
 
@@ -156,7 +156,7 @@ Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md)
 | All-zero check | X25519: read the secret once with `withUnsafeBytes`, compare to zero without an early exit, and end the exchange when it is zero. TODO: confirm whether CryptoKit already throws, and add a small-order test vector |
 | Derive | `sharedSecret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: contractSalt, sharedInfo: info, outputByteCount: 32)`, one call per key with its own `info`. It returns a `SymmetricKey` |
 | Public key for the payload | X25519: `rawRepresentation` (32 bytes). P-256: `x963Representation` (65 bytes). The P-256 `rawRepresentation` is `x ‖ y` without the `0x04` prefix: never send it as the uncompressed form. TODO: confirm both sizes by a test |
-| `info` bytes | `Data` built by one function with length-prefixed fields. Public keys in canonical form: X25519 `rawRepresentation`, P-256 `x963Representation`. `derRepresentation` is not the canonical form |
+| `info` bytes | Pass the `Data` the app built, unchanged. When the app puts a public key in `info`, the canonical forms are X25519 `rawRepresentation` and P-256 `x963Representation`. `derRepresentation` is not canonical |
 | Use the key | Pass the `SymmetricKey` to `AES.GCM.seal` as in [the AES notes](#aes-notes). Do not turn it into `Data` |
 | Wipe | `SharedSecret`, `SymmetricKey` and `Data` cannot be zeroed reliably. Keep them in the narrowest scope and release them early |
 | Uniform error | Catch every error from key creation, agreement and derivation and return one error |
