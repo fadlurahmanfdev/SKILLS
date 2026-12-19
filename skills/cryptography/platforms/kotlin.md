@@ -17,16 +17,12 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | Key generation and storage | [Android Keystore](https://developer.android.com/privacy-and-security/keystore) | Keys are non-exportable. Hardware-backed (TEE) by default; StrongBox where available. |
 | HPKE (platform API) | [`android.crypto.hpke.Hpke`](https://developer.android.com/reference/android/crypto/hpke/Hpke) | `Hpke` is available from API level 37 (the `android.crypto.hpke` package and `HpkeSpi` start at API level 35). Check the class page before relying on it. |
 | HPKE and other schemes (library) | [Tink hybrid encryption](https://developers.google.com/tink/hybrid) | Tink documents HPKE per RFC 9180. TODO: confirm the Android/Java artifact, version and minimum SDK before recommending one. |
-| HPKE (first-party library) | `com.fadlurahmanfdev:crypto_vault` (`CryptoVaultHPKE`) | Used by the example client at version 3.1.0. One `encrypt` call returns `enc ‖ ciphertext ‖ tag` for the X25519 suite and creates a new ephemeral key each time. TODO: add an official link to the library docs. |
-
 | AES-GCM with a non-exportable key | Android Keystore with `KeyGenParameterSpec`, and `javax.crypto.Cipher` (`AES/GCM/NoPadding`) | Key: `KeyProperties.KEY_ALGORITHM_AES`, `BLOCK_MODE_GCM`, `ENCRYPTION_PADDING_NONE`, key size 256. |
 | AES-GCM with an exportable key | [Tink AEAD](https://developers.google.com/tink/aead) (AES-GCM) | TODO: confirm the Android artifact, version and minimum SDK before recommending one. |
 | Ed25519 signatures (library) | [Tink digital signatures](https://developers.google.com/tink/digital-signature) (Ed25519, `PublicKeySign`) | TODO: confirm the Android artifact, version, minimum SDK and the Ed25519 key template name before recommending one. |
 | Ed25519 in Android Keystore | `KeyPairGenerator` with `AndroidKeyStore`, digest `NONE` | Platform CTS tests state Keystore Ed25519 from the Android V preview (API level 35): see [`Curve25519Test`](https://android.googlesource.com/platform/cts/+/refs/heads/main/tests/tests/keystore/src/android/keystore/cts/Curve25519Test.java). TODO: confirm the algorithm name and API level on the [`KeyGenParameterSpec`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec) reference before relying on it. Below that level, use the library with a wrapped seed. |
-
 | RSA with a Keystore key | Android Keystore with `KeyGenParameterSpec`, `KeyPairGenerator` (`KEY_ALGORITHM_RSA`), `Cipher` and `Signature` | Non-exportable. See [RSA notes](#rsa-client-notes) for the two key types |
 | RSA with a software key | JCA `KeyPairGenerator` (`RSA`), `Cipher` and `Signature` from the app, or Tink | The private key is exportable, so it MUST be wrapped. TODO: confirm Tink RSA-OAEP support and the Android artifact before recommending it |
-
 | ECDSA P-256 with a Keystore key (preferred) | Android Keystore: `KeyPairGenerator` (`KEY_ALGORITHM_EC`, provider `AndroidKeyStore`), `KeyGenParameterSpec` with `ECGenParameterSpec("secp256r1")`, `Signature` (`SHA256withECDSA`) | Non-exportable, hardware-backed (TEE), StrongBox where available. The [Keystore guide](https://developer.android.com/privacy-and-security/keystore) lists "ECDSA, ECDH P-256" as the StrongBox set. See [ECDSA notes](#ecdsa-p-256-client-notes) |
 | ECDSA P-256 with a software key | JCA `KeyPairGenerator` (`EC`, `secp256r1`) and `Signature`, or Tink | The private key is exportable, so it MUST be wrapped. TODO: confirm Tink ECDSA P-256 key templates, the Android artifact and the minimum SDK before recommending it |
 
@@ -52,12 +48,12 @@ Maps the sender rules in [the request flow](../practices/hpke.md#request-flow-se
 
 | Rule | Android |
 |------|---------|
-| Validate the recipient public key | Base64-decode it and check the length (32 bytes for X25519) before calling `encrypt` |
-| Fresh ephemeral key per message | Call the library's `encrypt` once per message; do not cache or share a context |
+| Validate the recipient public key | Base64-decode it and check the length (32 bytes for X25519) before creating the sender context |
+| Fresh ephemeral key per message | Create a new sender context for every message, with the platform API or the chosen library. Do not cache or share a context |
 | Same `info` as the recipient | Build `info` from a constant per flow, with `toByteArray(Charsets.UTF_8)` |
 | Encode the payload | `Base64.NO_WRAP` over the returned bytes |
 | Wipe plaintext | Keep the secret as a `ByteArray` and `fill(0)` it in a `finally` block |
-| No logging | Do not log keys, plaintext or ciphertext. Example apps log them for learning only; remove it before release |
+| No logging | Do not log keys, plaintext or ciphertext |
 
 ## Ed25519 client notes
 
