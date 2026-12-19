@@ -89,6 +89,7 @@ sequenceDiagram
 | Counter | One writer, durable state | A reset after restart, restore or clone repeats nonces |
 
 - MUST generate random nonces from a cryptographically secure source.
+- If the key store creates the nonce, MUST read it from the encrypt output and send it in the payload. MUST NOT supply your own.
 - MUST NOT share a key and a counter across devices or processes.
 - MUST define a message limit per key and rotate before it.
 
@@ -96,10 +97,15 @@ sequenceDiagram
 
 - MUST generate keys from a cryptographically secure random source at full length.
 - MUST NOT use a password or its hash directly as a key. Derive it with a slow password-based key derivation function and a unique salt.
-- MUST derive a separate key per purpose from a master key, with a distinct context label. Never use one key for two jobs.
+- MUST use a separate key per purpose. Never use one key for two jobs.
+  - Exportable master key: derive each key with a key derivation function and a distinct context label.
+  - Non-exportable key: it cannot be derived from, so create one key per purpose in the store.
 - MUST NOT hard-code keys or ship them in source, config or the app package.
 - MUST NOT log, print or send keys.
 - Keep keys in a platform secure store or key management service when one exists. Prefer non-exportable keys.
+- To keep an exportable data key at rest, wrap it with a non-exportable key and store only the wrapped form.
+- SHOULD require user authentication to use a high-value key, when the store supports it.
+- Treat a lost or invalidated key (reinstall, restore, enrollment change) as unrecoverable data. MUST define a recovery or re-provision path, and MUST NOT keep encrypted data as the only copy.
 - Give every key an ID and a lifetime, and write the key ID into the payload.
 - On rotation, encrypt new data with the new key, keep the old key only to decrypt, re-encrypt old data, then destroy the old key. Rotate at once if a key may be exposed.
 - Wipe keys from memory after use.
