@@ -2,7 +2,7 @@
 name: cryptography
 description: >-
   Guides applied cryptography in mobile apps: best practices for a scheme
-  (currently HPKE) plus platform notes for Android/Kotlin, iOS/Swift, Flutter
+  (currently HPKE and AES) plus platform notes for Android/Kotlin, iOS/Swift, Flutter
   and Java/Spring Boot. Use when implementing, generating keys for, or reviewing
   encryption, key storage or key exchange code.
 ---
@@ -22,6 +22,7 @@ This file is an entry point. Pick the task and the platform, then read the files
 | Task | Read |
 |------|------|
 | Public-key encryption / HPKE | [practices/hpke.md](practices/hpke.md) |
+| Symmetric encryption / AES | [practices/aes.md](practices/aes.md) |
 
 More practices are added over time as files in `practices/`.
 
