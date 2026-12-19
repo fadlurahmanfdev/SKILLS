@@ -24,6 +24,7 @@ If a task has no file yet, say so. Do not invent rules.
 
 - A library MUST ship its own minimal example that shows how to use its public API.
 - Every public function MUST have a KDoc comment.
+- `config` is what the consumer passes to the library. `model` is what the library returns. Both also exist under `internal` for the implementation. Public and internal types MUST be kept apart and mapped at the boundary. See "Config and model" in [practices/directory-structure.md](practices/directory-structure.md).
 
 ## Tooling guidance
 

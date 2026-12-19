@@ -20,6 +20,7 @@ This file is an entry point. Pick the library type and read the file named below
 
 - A library MUST ship its own minimal example that shows how to use its public API.
 - Every public function MUST have a documentation comment (`///`).
+- `config` is what the consumer passes to the library. `model` is what the library returns. Both also exist under `internal` for the implementation. Public and internal types MUST be kept apart and mapped at the boundary. See "Config and model" in [flutter-package/directory-structure.md](flutter-package/directory-structure.md).
 
 ## Flutter plugin only
 

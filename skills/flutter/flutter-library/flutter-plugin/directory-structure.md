@@ -25,6 +25,7 @@ Layout for a Flutter plugin with native Android and iOS code, in a single (non-f
 
 - The Dart side MUST follow [../flutter-package/directory-structure.md](../flutter-package/directory-structure.md): one barrel file, `src/` layout, `internal` never exported.
 - Generated Dart code MUST live under `internal`. A public type MUST NOT expose a generated type in its signatures.
+- Pigeon message classes are internal models. Public `config` is mapped to them on the way to native code, and they are mapped to public `model` on the way back. See "Config and model" in [../flutter-package/directory-structure.md](../flutter-package/directory-structure.md).
 - Calls between Dart and native code MUST be type safe, see [../SKILL.md](../SKILL.md).
 - Native code is implementation. Keep it behind the generated interface and do not expose it to consumers.
 - Organize the Android side as in [../../../kotlin/kotlin-library/practices/directory-structure.md](../../../kotlin/kotlin-library/practices/directory-structure.md), and the iOS side as in [../../../swift/swift-package/practices/directory-structure.md](../../../swift/swift-package/practices/directory-structure.md).
