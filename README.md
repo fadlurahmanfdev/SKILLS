@@ -18,6 +18,7 @@ npx skills add OWNER/skills --list
 npx skills add OWNER/skills --skill monorepo-android
 npx skills add OWNER/skills --skill multi-repo-flutter
 npx skills add OWNER/skills --skill flutter-apps
+npx skills add OWNER/skills --skill flutter-library
 npx skills add OWNER/skills --skill cryptography
 npx skills add OWNER/skills --skill kotlin-app
 npx skills add OWNER/skills --skill kotlin-library
@@ -50,10 +51,11 @@ skills/
 │   └── monorepo-android/    # legacy layout, pending migration
 ├── flutter/
 │   ├── flutter-apps/
+│   ├── flutter-library/     # flutter-package/ (written), flutter-plugin/ (placeholder)
 │   └── multi-repo-flutter/
 ├── kotlin/
 │   ├── kotlin-app/          # legacy layout, has practices/
-│   └── kotlin-library/      # legacy layout, placeholder
+│   └── kotlin-library/      # legacy layout, has practices/
 └── digital-credentials/
     └── digital-credentials/
 ```
@@ -71,7 +73,8 @@ skills/
 | `multi-repo-flutter` | flutter | stub (internal) |
 | `flutter-apps` | flutter | stub (internal) |
 | `kotlin-app` | kotlin | tooling guidance written (internal) |
-| `kotlin-library` | kotlin | stub (internal) |
+| `kotlin-library` | kotlin | directory structure written (internal) |
+| `flutter-library` | flutter | package structure written, plugin placeholder (internal) |
 | `cryptography` | (flat) | in progress |
 | `ux-skills` | (flat) | in progress |
 | `digital-credentials` | digital-credentials | stub (internal) |

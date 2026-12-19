@@ -10,7 +10,15 @@ metadata:
 
 # Kotlin Library
 
-TODO: Replace this stub with real skill instructions for Kotlin libraries (API design, binary compatibility, publishing).
+This file is an entry point. Pick the task and read the file named below.
+
+Status: directory structure is written. API design, binary compatibility and publishing are still TODO.
+
+| Task | Read |
+|------|------|
+| Organize packages and decide what consumers can see | [practices/directory-structure.md](practices/directory-structure.md) |
+
+If a task has no file yet, say so. Do not invent rules.
 
 ## Tooling guidance
 
