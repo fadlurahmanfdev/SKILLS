@@ -17,7 +17,7 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | Store a symmetric key | Keychain generic password item | See [Storing CryptoKit keys in the Keychain](https://developer.apple.com/documentation/cryptokit/storing-cryptokit-keys-in-the-keychain) |
 | Non-exportable key | [Secure Enclave](https://developer.apple.com/documentation/cryptokit/secureenclave) | P-256 keys only, created inside the enclave. It cannot hold an AES key or an Ed25519 key: use it as a wrapping key |
 | Ed25519 signatures | [CryptoKit `Curve25519.Signing`](https://developer.apple.com/documentation/cryptokit/curve25519) (`PrivateKey`, `PublicKey`) | Sign with `PrivateKey.signature(for:)`, verify with `PublicKey.isValidSignature(_:for:)`. TODO: confirm the minimum iOS version on the reference page |
-| Wrap an Ed25519 seed | Security framework `SecKeyCreateEncryptedData` with a Secure Enclave P-256 key | TODO: confirm the ECIES algorithm constant in the [Security framework docs](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave) before recommending one |
+| Wrap an AES key or an Ed25519 seed | Security framework `SecKeyCreateEncryptedData` with a Secure Enclave P-256 key | See [Wrap a key with the Secure Enclave](#wrap-a-key-with-the-secure-enclave) |
 
 ## AES notes
 
@@ -65,12 +65,29 @@ Maps the sender rules in [the sign flow](../practices/ed25519.md#sign-flow-sende
 
 | Rule | iOS feature |
 |------|-------------|
-| Non-exportable wrapping key | Secure Enclave P-256 key; wrap the AES data key with it and store only the wrapped bytes |
+| Non-exportable wrapping key | Secure Enclave P-256 key; wrap the AES data key with it and store only the wrapped bytes. See [Wrap a key with the Secure Enclave](#wrap-a-key-with-the-secure-enclave) |
 | One key per purpose | One Keychain item per purpose (distinct account or tag) |
 | Key stays on this device, unlocked only | `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no `kSecAttrSynchronizable` |
 | Gate use on the user | `SecAccessControl` with `.userPresence` or `.biometryCurrentSet` |
 | Wrap the Ed25519 seed (Ed25519) | Encrypt the seed with a Secure Enclave P-256 key and store only the wrapped bytes as a Keychain item. Unwrap only to sign, then release the seed |
 | One key per purpose (Ed25519) | One wrapped seed and one Keychain item per purpose and key ID |
+
+## Wrap a key with the Secure Enclave
+
+Use this for any exportable key the Secure Enclave cannot hold (an AES data key or an Ed25519 seed). Do not use it when the job is signing or key agreement with a P-256 key: use the Secure Enclave key directly, so no plain key ever exists.
+
+| Step | iOS |
+|------|-----|
+| Create the wrapping key | A P-256 key created inside the Secure Enclave, with the access control from the table above. It cannot be imported |
+| Keep the wrapping key | Either a Keychain item for the key (Security framework), or the opaque `dataRepresentation` of a CryptoKit `SecureEnclave.P256` key stored as a Keychain item. The blob only works on the same device |
+| Wrap | `SecKeyCreateEncryptedData` with the wrapping key's public key and an ECIES algorithm. Wrapping needs no Secure Enclave and no user authentication |
+| Store | Keep only the wrapped bytes in the Keychain (`ThisDeviceOnly`, no sync) |
+| Unwrap | `SecKeyCreateDecryptedData` with the same algorithm. This runs inside the Secure Enclave and applies the access control, so it can require the user |
+| After unwrapping | The key is plain data in app memory. Use it, then drop it: the Secure Enclave protects the key at rest, not while it is in use |
+
+- MUST use the same ECIES algorithm for wrap and unwrap, and record it in the contract. TODO: confirm the algorithm constant (for example `eciesEncryptionCofactorVariableIVX963SHA256AESGCM`) in the [`SecKeyAlgorithm`](https://developer.apple.com/documentation/security/seckeyalgorithm) reference. Apple documents the Secure Enclave key but not this wrap pattern.
+- MUST NOT write your own wrap from raw ECDH and a hand-built key derivation unless the contract requires it.
+- If the Secure Enclave key is lost or invalidated, the wrapped key is unrecoverable. See the key-loss rule in the [AES practice](../practices/aes.md#key-handling).
 
 ## Gotchas
 
