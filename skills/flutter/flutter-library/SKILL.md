@@ -25,6 +25,7 @@ This file is an entry point. Pick the library type and read the file named below
 ## Flutter plugin only
 
 - Calls from Dart to native code MUST be type safe. Use generated code, such as [Pigeon](https://pub.dev/packages/pigeon), instead of hand-written untyped channel calls.
+- A parameter that exists on one platform only MUST go in that platform's config (`androidConfig`, `darwinConfig`). A parameter that several platforms share MUST be a plain variable, not part of a platform config. See "Platform-specific config" in [flutter-plugin/directory-structure.md](flutter-plugin/directory-structure.md).
 - This does not apply to a pure Dart/Flutter package.
 
 If a task has no file yet, say so. Do not invent rules.

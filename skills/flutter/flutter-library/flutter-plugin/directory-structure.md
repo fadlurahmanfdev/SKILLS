@@ -9,7 +9,8 @@ Layout for a Flutter plugin with native Android and iOS code, in a single (non-f
 ├── lib/
 │   ├── <plugin>.dart           # barrel: the only file consumers import
 │   └── src/
-│       ├── api/  model/  exception/  config/
+│       ├── api/  model/  exception/
+│       ├── config/             # public config: AndroidConfig, DarwinConfig types
 │       └── internal/           # includes the generated Dart file
 ├── pigeons/
 │   └── messages.dart           # Pigeon input, the single source of the channel contract
@@ -30,6 +31,32 @@ Layout for a Flutter plugin with native Android and iOS code, in a single (non-f
 - Native code is implementation. Keep it behind the generated interface and do not expose it to consumers.
 - Organize the Android side as in [../../../kotlin/kotlin-library/practices/directory-structure.md](../../../kotlin/kotlin-library/practices/directory-structure.md), and the iOS side as in [../../../swift/swift-package/practices/directory-structure.md](../../../swift/swift-package/practices/directory-structure.md).
 - The iOS side uses the Swift Package Manager layout: `ios/<plugin>/Package.swift` and `ios/<plugin>/Sources/<plugin>/`.
+
+## Platform-specific config
+
+A plugin parameter is either understood by more than one platform or exists on one platform only. Where it lives depends on which.
+
+| Parameter | Where it goes |
+|-----------|---------------|
+| Exists on more than one platform | A plain variable (named parameter) of the API method. MUST NOT be repeated in a platform config. |
+| Exists on one platform only | That platform's config: `androidConfig` for Android, `darwinConfig` for iOS and macOS. |
+
+- There is no shared config type. A parameter that more than one platform understands is a plain variable, even if each platform maps it to a different native API.
+- A platform config MUST hold only parameters that no other platform has. If a parameter later appears on a second platform, move it out to a plain variable and treat it as a breaking change.
+- `androidConfig` and `darwinConfig` are optional named parameters of the API method. Each is its own public `config` type in `lib/src/config/`, such as `AndroidConfig` and `DarwinConfig`.
+- Each platform config MUST follow the `config` rules in [../flutter-package/directory-structure.md](../flutter-package/directory-structure.md): immutable, named parameters with defaults, validated early.
+- A platform config MUST be ignored on the other platforms. Passing `androidConfig` on iOS MUST NOT throw or change behavior.
+- A plain variable MUST NOT be named after a platform, for example `androidTimeout`. Put it in the platform config instead.
+- Map the plain variables and the active platform config to one internal config at the boundary, then to the Pigeon message class. The native side MUST NOT receive the other platform's config.
+- A platform config SHOULD be added only when a parameter needs it. Do not create an empty `androidConfig` or `darwinConfig`.
+
+```mermaid
+flowchart LR
+    V[Plain variables] --> M[Internal config]
+    A[androidConfig] -->|Android only| M
+    D[darwinConfig] -->|iOS and macOS only| M
+    M --> P[Pigeon message] --> N[Native code]
+```
 
 ## TODO
 
