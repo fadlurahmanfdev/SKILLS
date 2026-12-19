@@ -7,6 +7,7 @@ Platform reference for cryptography on Android. The rules live in the practice f
 - Practice: [Ed25519](../practices/ed25519.md)
 - Practice: [RSA](../practices/rsa.md)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
+- Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md)
 
 ## Libraries and APIs
 
@@ -25,6 +26,10 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | RSA with a software key | JCA `KeyPairGenerator` (`RSA`), `Cipher` and `Signature` from the app, or Tink | The private key is exportable, so it MUST be wrapped. TODO: confirm Tink RSA-OAEP support and the Android artifact before recommending it |
 | ECDSA P-256 with a Keystore key (preferred) | Android Keystore: `KeyPairGenerator` (`KEY_ALGORITHM_EC`, provider `AndroidKeyStore`), `KeyGenParameterSpec` with `ECGenParameterSpec("secp256r1")`, `Signature` (`SHA256withECDSA`) | Non-exportable, hardware-backed (TEE), StrongBox where available. The [Keystore guide](https://developer.android.com/privacy-and-security/keystore) lists "ECDSA, ECDH P-256" as the StrongBox set. See [ECDSA notes](#ecdsa-p-256-client-notes) |
 | ECDSA P-256 with a software key | JCA `KeyPairGenerator` (`EC`, `secp256r1`) and `Signature`, or Tink | The private key is exportable, so it MUST be wrapped. TODO: confirm Tink ECDSA P-256 key templates, the Android artifact and the minimum SDK before recommending it |
+| ECDH P-256 with a Keystore key | Android Keystore: `KeyPairGenerator` (`KEY_ALGORITHM_EC`, provider `AndroidKeyStore`), `KeyGenParameterSpec` with `PURPOSE_AGREE_KEY` and `ECGenParameterSpec("secp256r1")`, `KeyAgreement` (`ECDH`) | `PURPOSE_AGREE_KEY` is new in API level 31 ([API diff](https://developer.android.com/sdk/api_diff/31/changes/android.security.keystore.KeyProperties)). Non-exportable. The [Keystore guide](https://developer.android.com/privacy-and-security/keystore) lists ECDH P-256 for StrongBox. See [ECDH and HKDF notes](#ecdh-and-hkdf-client-notes) |
+| ECDH P-256 or X25519 with a software key | JCA `KeyPairGenerator` (`EC` with `secp256r1`, or `XDH` with `NamedParameterSpec.X25519`) and `KeyAgreement` (`ECDH` or `XDH`) | The [`KeyAgreement`](https://developer.android.com/reference/javax/crypto/KeyAgreement) reference lists `ECDH` from API level 11 and `XDH` from API level 33. Use for the ephemeral sender key. TODO: below API level 33, confirm a library (Tink or Bouncy Castle) and its Android artifact before recommending one |
+| X25519 in Android Keystore | `KeyPairGenerator` with `AndroidKeyStore` and `PURPOSE_AGREE_KEY` | The platform CTS tests state Keystore X25519 key agreement: see [`Curve25519Test`](https://android.googlesource.com/platform/cts/+/refs/heads/main/tests/tests/keystore/src/android/keystore/cts/Curve25519Test.java). TODO: confirm the algorithm name and API level on the `KeyGenParameterSpec` and `KeyProperties` references before relying on it |
+| HKDF-SHA256 | A vetted library: Tink or Bouncy Castle `HKDFBytesGenerator` | The platform has no HKDF API. TODO: confirm the Tink class and artifact, or the Bouncy Castle artifact and version, and the minimum SDK. If neither fits, HKDF over `Mac` (`HmacSHA256`) is allowed by the practice only when it passes the RFC 5869 test vectors |
 
 Pick the platform API when `minSdk` allows it, otherwise a library. Record the choice in the app, not here.
 
@@ -142,6 +147,36 @@ Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#
 | Encode the payload | `Base64.NO_WRAP` over the bytes |
 | Software key | Follow the wrapped-key pattern in [the Ed25519 mapping](#mapping-practice-rules-to-android) and wipe the PKCS#8 bytes in `finally` |
 
+## ECDH and HKDF client notes
+
+Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to Android. This file covers the sender only; the recipient is on the server. In [Flow A](../practices/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral, so no Keystore key is needed. A Keystore agreement key is for a device that is itself the recipient.
+
+### Agree and derive (sender)
+
+| Rule | Android |
+|------|---------|
+| Ephemeral key per exchange | A new `KeyPairGenerator` pair for every exchange (`EC` with `secp256r1`, or `XDH` with `NamedParameterSpec.X25519`). Drop every reference after the agreement. JCA keys cannot be zeroed reliably |
+| Validate the recipient key (X25519) | Base64-decode, check exactly 32 bytes, then build the key with `KeyFactory` (`XDH`) and `XECPublicKeySpec`. The wire form is little-endian and the spec takes a `BigInteger`, so reverse the bytes in one converter. TODO: confirm on the `XECPublicKeySpec` reference |
+| Validate the recipient key (P-256) | Decode the contract encoding with `KeyFactory` (`EC`) and `X509EncodedKeySpec`, or from an uncompressed point with `ECPublicKeySpec`. Then apply the checks in the [verification profile](../practices/ecdsa-p256.md#verification-profile): curve, range and on-curve. TODO: confirm whether the Android provider checks that the point is on the curve; until then check it in your own code |
+| Agree | `KeyAgreement.getInstance("ECDH")` or `"XDH"`, `init(privateKey)`, `doPhase(publicKey, true)`, then `generateSecret()` returning a `ByteArray`. Do not use the overload that returns a `SecretKey` |
+| Length and all-zero checks | X25519: end the exchange when `MessageDigest.isEqual(secret, ByteArray(32))` is true. P-256: require 32 bytes. TODO: confirm whether the provider already rejects an all-zero X25519 result |
+| `info` bytes | One shared function builds the length-prefixed fields. Put public keys in canonical form: X25519 raw 32 bytes, P-256 uncompressed 65 bytes. `getEncoded()` returns X.509, which is not the canonical form |
+| Public key for the payload | X25519: the `XECPublicKey` `u` value as 32 little-endian bytes. P-256: `0x04 ‖ x ‖ y` from `ECPublicKey.w`, each coordinate left-padded to 32 bytes. Test both against the server |
+| Derive | HKDF-SHA256 from the libraries table, with the contract salt, one call per key, each with its own `info` |
+| Wipe | `fill(0)` the secret, the derived key bytes and the `info` buffer in a `finally` block. `SecretKeySpec` copies its input, so wipe both |
+| Uniform error | Catch `GeneralSecurityException` and every other failure and return one error |
+| Encode the payload | `Base64.NO_WRAP` over the bytes |
+
+### Device as the recipient (Keystore key)
+
+| Rule | Android |
+|------|---------|
+| P-256 key in the Keystore | `KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_AGREE_KEY)` with `ECGenParameterSpec("secp256r1")`. Needs API level 31. Prefer StrongBox as in [the ECDSA notes](#create-the-key), with the same fallback |
+| One purpose per key | `PURPOSE_AGREE_KEY` only. Never add `PURPOSE_SIGN`. A separate alias from any signing key |
+| X25519 in the Keystore | See the libraries table. Below the API level it needs, use a short-lived software key, held in memory for one exchange and never stored |
+| The secret leaves the Keystore | `generateSecret()` returns the raw secret to app memory. Derive and wipe at once |
+| Gate use on the user | `setUserAuthenticationRequired(true)` as in [the ECDSA notes](#create-the-key) |
+
 ## Mapping practice rules to Android
 
 | Rule | Android feature |
@@ -160,6 +195,9 @@ Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#
 | Non-exportable signing key (ECDSA P-256) | Generate the EC `secp256r1` key in the Keystore with `PURPOSE_SIGN`. No wrapping |
 | Software signing key fallback (ECDSA P-256) | Same as the RSA row: encrypt the PKCS#8 bytes with a Keystore AES-GCM key and store only the wrapped bytes. Record software as the protection level |
 | One key per purpose (ECDSA P-256) | One alias per purpose and key ID, signing only |
+| Short-lived agreement key (ECDH and HKDF) | Generate the pair in memory for one exchange and drop it. No alias |
+| Non-exportable agreement key (ECDH and HKDF) | Keystore EC `secp256r1` key with `PURPOSE_AGREE_KEY`, one alias per purpose and key ID |
+| No key for two jobs (ECDH and HKDF) | A separate alias from every `PURPOSE_SIGN` key. Never use a signing key for agreement |
 
 ## Gotchas
 
@@ -181,6 +219,12 @@ Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#
 - ECDSA P-256: a Keystore key is lost on reinstall, restore or invalidation (see `KeyPermanentlyInvalidatedException` above). Register a new public key: see the key-loss rule in [the practice](../practices/ecdsa-p256.md#key-handling).
 - ECDSA P-256: the platform signature may be DER while the server or a JWT expects raw `r ‖ s`. Convert in one place, and test a payload from a real device against the server before release.
 - ECDSA P-256: never self-report hardware protection as proof. Send the level for policy, and send attestation when the recipient needs proof.
+- ECDH and HKDF: `PURPOSE_AGREE_KEY` starts at API level 31, and the `XDH` `KeyAgreement` listing at API level 33. Below them, use a software key or a library.
+- ECDH and HKDF: the Keystore does not derive keys. The raw secret reaches app memory, so derive and wipe at once.
+- ECDH and HKDF: X25519 bytes are little-endian on the wire and `BigInteger` is big-endian. Reverse once, in one converter, and test it with the RFC 7748 vectors.
+- ECDH and HKDF: a `BigInteger` conversion drops leading zero bytes. Left-pad P-256 coordinates and the shared secret to 32 bytes.
+- ECDH and HKDF: do not rely on a crypto provider bundled with the platform for HKDF. Its version depends on the device and is not under your control.
+- ECDH and HKDF: the sender public key for the payload is a raw encoding, not `getEncoded()`. A mismatch between the wire form and the `info` form derives a different key on each side.
 
 ## Snippet
 
@@ -208,3 +252,7 @@ val parameterSpec = KeyGenParameterSpec
 - [FIPS 186-5: Digital Signature Standard](https://csrc.nist.gov/pubs/fips/186-5/final)
 - [`Signature`](https://developer.android.com/reference/java/security/Signature)
 - [`KeyInfo`](https://developer.android.com/reference/android/security/keystore/KeyInfo)
+- [`KeyAgreement`](https://developer.android.com/reference/javax/crypto/KeyAgreement)
+- [`KeyProperties` API level 31 changes](https://developer.android.com/sdk/api_diff/31/changes/android.security.keystore.KeyProperties)
+- [RFC 7748: Elliptic Curves for Security](https://www.rfc-editor.org/rfc/rfc7748)
+- [RFC 5869: HKDF](https://www.rfc-editor.org/rfc/rfc5869)

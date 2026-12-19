@@ -6,6 +6,7 @@ Platform reference for cryptography in server-side Java and Spring Boot. The rul
 - Practice: [Ed25519](../practices/ed25519.md) (recipient only)
 - Practice: [RSA](../practices/rsa.md) (recipient only)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md) (recipient only)
+- Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md) (recipient only)
 
 ## Libraries and APIs
 
@@ -22,6 +23,10 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | RSA (library) | Bouncy Castle (`RSAEngine` with `OAEPEncoding`, `PSSSigner`) | Use when the JDK path is not enough. TODO: confirm the class names and constructor arguments against the Javadoc that matches your version |
 | ECDSA P-256 verify (JDK) | `Signature` with `SHA256withECDSAinP1363Format` (raw `r ‖ s`) or `SHA256withECDSA` (DER), `KeyFactory` `EC`, curve name `secp256r1` | Names are in the [standard algorithm names](https://docs.oracle.com/en/java/javase/21/docs/specs/security/standard-names.html). The page says the P1363 format is the concatenation of `r` and `s` in raw bytes. TODO: confirm the JDK release that added the P1363 names |
 | ECDSA P-256 verify (library) | Bouncy Castle (`ECDSASigner` with `ECPublicKeyParameters`, or its JCA provider) | Use when the project's JDK path is not enough. TODO: confirm the class names, and whether it validates the public key, against the Javadoc that matches your version |
+| X25519 and ECDH P-256 agreement (JDK) | `KeyPairGenerator` (`XDH` with `NamedParameterSpec.X25519`, or `EC` with `ECGenParameterSpec("secp256r1")`), `KeyFactory`, `KeyAgreement` (`XDH` or `ECDH`) | X25519 was added by [JEP 324](https://openjdk.org/jeps/324) (JDK 11). TODO: confirm in the JDK Javadoc whether the provider rejects an all-zero X25519 result and checks that a P-256 point is on the curve |
+| X25519 and ECDH (library) | Bouncy Castle agreement classes | Use when the project's JDK path is not enough. TODO: confirm the class names, and whether they validate public keys, against the Javadoc that matches your version |
+| HKDF (JDK 25 and later) | `KDF.getInstance("HKDF-SHA256")` with `HKDFParameterSpec` | [JEP 510](https://openjdk.org/jeps/510) finalizes the KDF API in JDK 25. TODO: confirm the `HKDFParameterSpec` methods for extract, salt, expand and `info` in the JDK Javadoc |
+| HKDF (older JDK) | Bouncy Castle [`HKDFBytesGenerator`](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/generators/HKDFBytesGenerator.html) with `HKDFParameters` | Implements RFC 5869. An absent salt means `HashLen` zero bytes: pass the contract salt explicitly. Check the Javadoc that matches the version you depend on |
 | Key custody | Secrets manager, KMS or HSM | TODO: add official links for the target environment. Do not keep private keys in `application.yml` or in source control. |
 
 Pick the JDK API when the project's Java version allows it, otherwise the library. Record the choice in the app, not here.
@@ -34,6 +39,7 @@ Pick the JDK API when the project's Java version allows it, otherwise the librar
 | One unique name per key | A key identifier (alias or key ID) per purpose, kept in configuration |
 | Fail hard on decrypt errors | Let the exception propagate to an error handler that returns a generic error; never return partial plaintext |
 | No secrets in logs | Exclude key, plaintext and ciphertext fields from logging and from `toString()` |
+| One recipient key pair per challenge (ECDH and HKDF) | Create it when the challenge is issued, and delete it when the challenge is consumed or expires. See [ECDH and HKDF on the server](#ecdh-and-hkdf-on-the-server) |
 
 ## HPKE verification on the server
 
@@ -154,6 +160,26 @@ This server is the recipient (verifier). It holds registered public keys and ver
 | Protection level policy | Reject a software key for a flow that requires hardware. When proof is required, verify the attestation chain on the server. TODO: confirm the verification steps for the Android and Apple attestation formats before writing this code |
 | Rotation and revocation | Several active keys per owner. Revoking sets a status and keeps the row. A new public key for an existing owner is a new row and a new enrollment |
 
+## ECDH and HKDF on the server
+
+This server is the recipient. It issues the recipient key pair and challenge, and derives the key; the sender is a client app. Maps the steps in [Flow A](../practices/ecdh-hkdf.md#flow-a-one-shot-exchange) and [Flow B](../practices/ecdh-hkdf.md#flow-b-authenticated-session) to Spring Boot and Java. The load, atomic consume, expiry and cleanup rows are the same as in [the HPKE verify table](#hpke-verification-on-the-server).
+
+| Step | Spring Boot / Java |
+|------|--------------------|
+| Issue the challenge | A new `KeyPairGenerator` pair (`XDH` with `NamedParameterSpec.X25519`, or `EC` with `secp256r1`) for every challenge. Store the challenge, the expiry, the public key, and the private key as PKCS#8 bytes encrypted with a key from the secrets manager (see the [AES key rules](../practices/aes.md#key-handling)). Never store it as plain text in the database, a cache or a log |
+| Load and consume | As in the HPKE verify table: repository lookup, a JPA `@Modifying` update that returns the row count, expiry checked after consuming |
+| Check the payload | Decode Base64 and check the length before any crypto call: 32 bytes for an X25519 key, 65 bytes starting with `0x04` for a P-256 key, plus the nonce and tag sizes |
+| Validate the sender key (X25519) | Reverse the 32 little-endian bytes into a `BigInteger` and build the key with `KeyFactory` (`XDH`) and `XECPublicKeySpec(NamedParameterSpec.X25519, u)`. TODO: confirm on the `XECPublicKeySpec` Javadoc |
+| Validate the sender key (P-256) | Split `x` and `y`, build an `ECPoint` and an `ECPublicKeySpec` with the P-256 parameters, then run the range and on-curve checks from [the ECDSA P-256 rows](#ecdsa-p-256-verification-on-the-server). Do not assume the JDK checks the point |
+| Agree | A new `KeyAgreement` per call (`XDH` or `ECDH`): `init(recipientPrivateKey)`, `doPhase(senderPublicKey, true)`, `generateSecret()` as `byte[]`. X25519: reject an all-zero result with `MessageDigest.isEqual`. P-256: require 32 bytes, and left-pad if a `BigInteger` path trimmed leading zero bytes |
+| Rebuild salt and `info` | One shared method, from server state and the parsed keys. Encode the sender public key from the parsed key into the canonical form (X25519 raw, P-256 uncompressed), never copy the received bytes. Never take any field from what the sender chose |
+| Derive | JDK 25 and later: the `KDF` API. Older JDK: Bouncy Castle `HKDFBytesGenerator`. One call per key, each with its own `info`. A new instance per call |
+| Open | `Cipher` (`AES/GCM/NoPadding`) with `GCMParameterSpec(128, nonce)` and `updateAAD`, as in the [AES practice](../practices/aes.md#decrypt-flow-recipient) |
+| Delete the private key | Delete the row on success, and delete expired rows from a `@Scheduled` job |
+| Wipe | `Arrays.fill` on the secret, the derived key bytes and the decrypted private key bytes in a `finally` block |
+| One uniform error | Catch `GeneralSecurityException`, `IllegalArgumentException` and `RuntimeException` around the steps and rethrow one exception type. Map it to one response in a `@ControllerAdvice` |
+| Flow B signatures | Verify the sender signature with the [ECDSA P-256](#ecdsa-p-256-verification-on-the-server) or [Ed25519](#ed25519-verification-on-the-server) rows, over a transcript that holds both public keys. Sign the reply with a key held as in [Server-held signing keys](#server-held-signing-keys) |
+
 ## Server-held signing keys
 
 Use this only if the server must sign something itself, such as a signed response. It is not the client flow.
@@ -183,6 +209,12 @@ Use this only if the server must sign something itself, such as a signed respons
 - ECDSA P-256: `SHA256withECDSA` (DER) and `SHA256withECDSAinP1363Format` (raw) differ only in encoding. A raw signature passed to the DER algorithm fails on every message, and the reverse. Test a payload from a real Android and iOS client before release.
 - ECDSA P-256: if Bouncy Castle is registered as a provider, name the provider when you create the `Signature` and the `KeyFactory`, so the behaviour does not change with provider order.
 - ECDSA P-256: do not log signatures, challenges or message bodies.
+- ECDH and HKDF: `KeyAgreement`, `Cipher` and `KDF` instances are not thread-safe. Create one per call.
+- ECDH and HKDF: the stored recipient private key is the secret that matters most. Encrypt it at rest, and delete it with the challenge. A leaked key reads every exchange that used it.
+- ECDH and HKDF: Bouncy Castle `HKDFBytesGenerator` with no salt uses `HashLen` zero bytes. The client uses the contract salt, so pass it explicitly.
+- ECDH and HKDF: `BigInteger` drops leading zero bytes. Left-pad P-256 coordinates and the shared secret to 32 bytes, and reverse X25519 bytes between the wire form and `BigInteger`.
+- ECDH and HKDF: if Bouncy Castle is registered as a provider, name the provider when you create the `KeyAgreement`, so the behaviour does not change with provider order.
+- ECDH and HKDF: do not log keys, shared secrets, challenges, plaintext or ciphertext.
 
 ## References
 
@@ -201,3 +233,7 @@ Use this only if the server must sign something itself, such as a signed respons
 - [Bouncy Castle HPKE Javadoc](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/hpke/HPKE.html)
 - [Spring Security: cryptography](https://docs.spring.io/spring-security/reference/7.0.2/features/integrations/cryptography.html)
 - [RFC 9180: HPKE](https://www.rfc-editor.org/rfc/rfc9180)
+- [JEP 324: Key Agreement with Curve25519 and Curve448](https://openjdk.org/jeps/324)
+- [RFC 7748: Elliptic Curves for Security](https://www.rfc-editor.org/rfc/rfc7748)
+- [RFC 5869: HKDF](https://www.rfc-editor.org/rfc/rfc5869)
+- [Bouncy Castle `HKDFBytesGenerator` Javadoc](https://downloads.bouncycastle.org/java/docs/bcprov-jdk18on-javadoc/org/bouncycastle/crypto/generators/HKDFBytesGenerator.html)

@@ -7,6 +7,7 @@ Platform reference for cryptography on iOS. The rules live in the practice files
 - Practice: [Ed25519](../practices/ed25519.md)
 - Practice: [RSA](../practices/rsa.md)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
+- Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md)
 
 ## Libraries and APIs
 
@@ -23,6 +24,10 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | ECDSA P-256 with a Secure Enclave key (preferred) | CryptoKit [`SecureEnclave.P256.Signing.PrivateKey`](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/signing/privatekey) | Non-exportable, created inside the enclave with a `SecAccessControl`. Available from iOS 13. See [ECDSA notes](#ecdsa-p-256-notes) |
 | ECDSA P-256 with a software key | CryptoKit [`P256.Signing`](https://developer.apple.com/documentation/cryptokit/p256/signing) (`PrivateKey`, `PublicKey`, `ECDSASignature`) | Available from iOS 13. The private key is exportable, so wrap it. Use only when the enclave is not available |
 | Wrap an AES key or an Ed25519 seed | Security framework `SecKeyCreateEncryptedData` with a Secure Enclave P-256 key | See [Wrap a key with the Secure Enclave](#wrap-a-key-with-the-secure-enclave) |
+| X25519 agreement | CryptoKit [`Curve25519.KeyAgreement`](https://developer.apple.com/documentation/cryptokit/curve25519/keyagreement) (`PrivateKey`, `PublicKey`), `sharedSecretFromKeyAgreement(with:)` | Software key only. The Secure Enclave cannot hold it. TODO: confirm the minimum iOS version on the reference page |
+| P-256 agreement, software key | CryptoKit [`P256.KeyAgreement`](https://developer.apple.com/documentation/cryptokit/p256/keyagreement) | Use for the ephemeral sender key |
+| P-256 agreement, Secure Enclave key | CryptoKit [`SecureEnclave.P256.KeyAgreement.PrivateKey`](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/keyagreement/privatekey) | Non-exportable. For a device that is itself the recipient. See [ECDH and HKDF notes](#ecdh-and-hkdf-notes) |
+| HKDF-SHA256 | CryptoKit [`SharedSecret`](https://developer.apple.com/documentation/cryptokit/sharedsecret): `hkdfDerivedSymmetricKey(using:salt:sharedInfo:outputByteCount:)` | The shared secret goes straight into the derivation and never becomes `Data`. Do not use `x963DerivedSymmetricKey` unless the contract names that KDF |
 
 ## AES notes
 
@@ -136,6 +141,36 @@ Maps the sender rules in [the ECDSA P-256 sign flow](../practices/ecdsa-p256.md#
 
 CryptoKit and the Security framework (`SecKeyCreateSignature` with an ECDSA algorithm constant) can produce different signature encodings for the same key. Pick one path per key and use it for every sign and verify. See [this Apple Developer Forums thread](https://developer.apple.com/forums/thread/747176) for the difference. For a CryptoKit enclave key, stay on `SecureEnclave.P256.Signing`.
 
+## ECDH and HKDF notes
+
+Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to iOS. This file covers the sender only; the recipient is on the server. In [Flow A](../practices/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral. A Secure Enclave agreement key is for a device that is itself the recipient, and only P-256 is possible there.
+
+### Agree and derive (sender)
+
+| Rule | iOS |
+|------|-----|
+| Ephemeral key per exchange | `Curve25519.KeyAgreement.PrivateKey()` or `P256.KeyAgreement.PrivateKey()`, created for each exchange and dropped after the agreement |
+| Validate the recipient key (X25519) | Check 32 bytes, then `Curve25519.KeyAgreement.PublicKey(rawRepresentation:)`, which throws on invalid input |
+| Validate the recipient key (P-256) | `P256.KeyAgreement.PublicKey(x963Representation:)` for a SEC 1 uncompressed point, or `derRepresentation:` for SubjectPublicKeyInfo. TODO: the reference does not say whether these reject an off-curve point or the point at infinity. Add those test vectors, and check in your own code until a test shows the initializer throws |
+| Agree | `privateKey.sharedSecretFromKeyAgreement(with: publicKey)` returns a `SharedSecret`. Do not copy its bytes out except for the all-zero check |
+| All-zero check | X25519: read the secret once with `withUnsafeBytes`, compare to zero without an early exit, and end the exchange when it is zero. TODO: confirm whether CryptoKit already throws, and add a small-order test vector |
+| Derive | `sharedSecret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: contractSalt, sharedInfo: info, outputByteCount: 32)`, one call per key with its own `info`. It returns a `SymmetricKey` |
+| Public key for the payload | X25519: `rawRepresentation` (32 bytes). P-256: `x963Representation` (65 bytes). The P-256 `rawRepresentation` is `x ‖ y` without the `0x04` prefix: never send it as the uncompressed form. TODO: confirm both sizes by a test |
+| `info` bytes | `Data` built by one function with length-prefixed fields. Public keys in canonical form: X25519 `rawRepresentation`, P-256 `x963Representation`. `derRepresentation` is not the canonical form |
+| Use the key | Pass the `SymmetricKey` to `AES.GCM.seal` as in [the AES notes](#aes-notes). Do not turn it into `Data` |
+| Wipe | `SharedSecret`, `SymmetricKey` and `Data` cannot be zeroed reliably. Keep them in the narrowest scope and release them early |
+| Uniform error | Catch every error from key creation, agreement and derivation and return one error |
+
+### Device as the recipient (Secure Enclave key)
+
+| Rule | iOS |
+|------|-----|
+| Key inside the enclave | `SecureEnclave.P256.KeyAgreement.PrivateKey` with a `SecAccessControl`, as in [the ECDSA notes](#create-and-keep-the-key). TODO: confirm the initializer arguments on the reference |
+| Keep the key | Store the opaque `dataRepresentation` as a Keychain item (`ThisDeviceOnly`, no sync), as in the ECDSA notes |
+| One purpose per key | A separate key and item from any signing key. A signing key never does agreement |
+| X25519 | The Secure Enclave cannot hold it. Use a short-lived software key held in memory for one exchange, never stored |
+| Agree and derive | The same `sharedSecretFromKeyAgreement(with:)` and `hkdfDerivedSymmetricKey` calls as above |
+
 ## Mapping practice rules to iOS
 
 | Rule | iOS feature |
@@ -151,6 +186,9 @@ CryptoKit and the Security framework (`SecKeyCreateSignature` with an ECDSA algo
 | Non-exportable signing key (ECDSA P-256) | `SecureEnclave.P256.Signing.PrivateKey`, kept as its `dataRepresentation` in a `ThisDeviceOnly` Keychain item. No wrapping |
 | Gate use on the user (ECDSA P-256) | The `SecAccessControl` passed at key creation, or an `LAContext` as `authenticationContext` |
 | Software signing key fallback (ECDSA P-256) | `P256.Signing.PrivateKey`, wrapped with a Secure Enclave key. Record software as the protection level |
+| Short-lived agreement key (ECDH and HKDF) | `Curve25519.KeyAgreement.PrivateKey()` or `P256.KeyAgreement.PrivateKey()` in memory for one exchange. Never stored |
+| Non-exportable agreement key (ECDH and HKDF) | `SecureEnclave.P256.KeyAgreement.PrivateKey`, kept as its `dataRepresentation` in a `ThisDeviceOnly` Keychain item |
+| No key for two jobs (ECDH and HKDF) | A separate key and Keychain item from every signing key |
 
 ## Wrap a key with the Secure Enclave
 
@@ -188,6 +226,11 @@ Use this for any exportable key the Secure Enclave cannot hold (an AES data key,
 - ECDSA P-256: the Secure Enclave is missing in the Simulator and on some devices. Handle creation failure, and send the lower protection level rather than hiding it.
 - ECDSA P-256: a new CryptoKit Secure Enclave key is not stored anywhere on its own. Persist the `dataRepresentation` yourself, or the key is gone after the next launch.
 - ECDSA P-256: `P256.Signing.PrivateKey` and its `rawRepresentation` cannot be zeroed reliably. Create a software key only when signing and drop it at once.
+- ECDH and HKDF: the Secure Enclave holds P-256 only. Do not look for an X25519 enclave key.
+- ECDH and HKDF: P-256 public keys have three forms in CryptoKit (`rawRepresentation` 64 bytes, `x963Representation` 65 bytes, `derRepresentation`). Use the one the contract names, and convert once, at the edge.
+- ECDH and HKDF: derive with `hkdfDerivedSymmetricKey`, not `x963DerivedSymmetricKey`. A mismatch with the recipient KDF derives a different key on each side with no error until decryption fails.
+- ECDH and HKDF: a Secure Enclave key blob is bound to the device. Reinstall on a new device, restore, or `.biometryCurrentSet` invalidation loses it, so the exchange starts again with a new key.
+- ECDH and HKDF: `SharedSecret` equality is constant time, but its bytes still sit in memory until released. Derive at once and drop it.
 - Do not log keys, plaintext or ciphertext.
 
 ## Snippet
@@ -212,3 +255,9 @@ let suite = HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, ae
 - [CryptoKit: `P256.Signing`](https://developer.apple.com/documentation/cryptokit/p256/signing)
 - [CryptoKit: `SecureEnclave.P256.Signing.PrivateKey`](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/signing/privatekey)
 - [FIPS 186-5: Digital Signature Standard](https://csrc.nist.gov/pubs/fips/186-5/final)
+- [CryptoKit: `Curve25519.KeyAgreement`](https://developer.apple.com/documentation/cryptokit/curve25519/keyagreement)
+- [CryptoKit: `P256.KeyAgreement`](https://developer.apple.com/documentation/cryptokit/p256/keyagreement)
+- [CryptoKit: `SecureEnclave.P256.KeyAgreement.PrivateKey`](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/keyagreement/privatekey)
+- [CryptoKit: `SharedSecret`](https://developer.apple.com/documentation/cryptokit/sharedsecret)
+- [RFC 7748: Elliptic Curves for Security](https://www.rfc-editor.org/rfc/rfc7748)
+- [RFC 5869: HKDF](https://www.rfc-editor.org/rfc/rfc5869)

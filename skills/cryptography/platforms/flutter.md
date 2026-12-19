@@ -7,6 +7,7 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 - Practice: [Ed25519](../practices/ed25519.md)
 - Practice: [RSA](../practices/rsa.md)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
+- Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md)
 - Also read [Android / Kotlin](kotlin.md) and [iOS / Swift](swift.md): keys and key storage live in the native layer.
 
 ## Approach
@@ -29,6 +30,9 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 | ECDSA P-256 through native code (preferred) | A plugin that calls the Android Keystore and the iOS Secure Enclave | The key is non-exportable and never enters Dart. Only an alias and message bytes cross the channel. See [Android ECDSA notes](kotlin.md#ecdsa-p-256-client-notes) and [iOS ECDSA notes](swift.md#ecdsa-p-256-notes) |
 | ECDSA P-256 in Dart (software key only) | [`cryptography`](https://pub.dev/packages/cryptography) (`Ecdsa.p256(Sha256())`) | Creates key pairs, signs and verifies. TODO: verify the current maintainer and version (some forks state they are unmaintained), the minimum SDK, the signature and public key encodings it returns, and the web behaviour |
 | ECDSA P-256 in Dart (alternative) | [`pointycastle`](https://pub.dev/packages/pointycastle) | Works on every Dart target. TODO: verify the class names, that the hash can be fixed to SHA-256, how a nonce is chosen, and that it validates public keys. Do not use it if it cannot |
+| ECDH and HKDF through native code (preferred) | A plugin that calls CryptoKit on iOS and the JCA on Android | Agreement, derivation and the cipher run in one native call, so the shared secret and the derived key never enter Dart. See [Android notes](kotlin.md#ecdh-and-hkdf-client-notes) and [iOS notes](swift.md#ecdh-and-hkdf-notes) |
+| X25519, ECDH P-256 and HKDF in Dart (software key only) | [`cryptography`](https://pub.dev/packages/cryptography) (`X25519()`, `Ecdh.p256(length: 32)`, `Hkdf`) | The library index lists `Ecdh` and `Hkdf`. TODO: verify the constructor parameters, the current maintainer and version, the minimum SDK, how the shared secret and public keys are encoded, and the web behaviour |
+| ECDH and HKDF in Dart (alternative) | [`pointycastle`](https://pub.dev/packages/pointycastle) | TODO: verify the class names for ECDH and HKDF, that it validates public keys, and the shared-secret length. Do not use it if it cannot |
 | Ed25519 packages to avoid | `ed25519_edwards` | Its pub.dev listing shows an unverified uploader. Do not recommend it until the publisher is verified |
 
 ## Mapping practice rules to Flutter
@@ -86,6 +90,22 @@ Maps the sender rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md) 
 | No nonce | Never pass a nonce or random value into the signing call, native or Dart |
 | Uniform error | Map every native and Dart failure to one error type before it reaches the UI |
 
+## ECDH and HKDF notes
+
+Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to Flutter. This file covers the sender only; the recipient is on the server. Read [Android ECDH and HKDF notes](kotlin.md#ecdh-and-hkdf-client-notes) and [iOS ECDH and HKDF notes](swift.md#ecdh-and-hkdf-notes).
+
+| Rule | Flutter |
+|------|---------|
+| One layer does the whole exchange | Agree, derive and seal in one native call (or all in Dart). Dart sends the recipient public key, the `info` bytes and the message, and receives the sender public key and the payload. The shared secret and the derived key never cross the channel |
+| Build `info` once | Dart builds the length-prefixed `info` as a `Uint8List` and passes it down. Do not let each platform assemble it, or the keys differ on one platform |
+| Public key encodings | The plugin converts to the contract encodings in each native layer, with one tested converter. Dart sees only contract bytes. Android and iOS return different public key forms by default |
+| Fresh key per exchange | The plugin creates a new ephemeral key pair for every call and keeps no state between calls |
+| Validation | Check the length and encoding in Dart as well as native. The checks in the practice apply in every layer |
+| Hardware key | Only a device that is the recipient needs one. The plugin holds it behind an alias, and only the public key and the protection level cross the channel |
+| Pure Dart | Only for a software ephemeral key when no native path exists. Overwrite every `Uint8List` after use |
+| Same result on every platform | Run the end-to-end test vector from the contract on Android, iOS, Dart and the server. A mismatch means one side builds `info`, the salt or an encoding differently |
+| Uniform error | Map every native and Dart failure to one error type before it reaches the UI |
+
 ## Gotchas
 
 - Dart strings are immutable and garbage collected. Do not hold keys or plaintext in a `String`.
@@ -101,6 +121,9 @@ Maps the sender rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md) 
 - ECDSA P-256: Dart cannot tell whether a key is in hardware. Trust only the protection level the native layer reports, and attestation for proof.
 - ECDSA P-256: the web target has no Keystore or Secure Enclave. Treat any key there as software, and report that level.
 - Ed25519: the web target runs a different code path from mobile. TODO: confirm the `cryptography` package behaviour on web before using it there.
+- ECDH and HKDF: a derived key returned to Dart is a plain `Uint8List` that cannot be erased reliably. Keep the cipher in the same native call whenever you can.
+- ECDH and HKDF: the web target has no hardware key store. Treat any key there as software.
+- ECDH and HKDF: package defaults for the public key encoding, the secret length and the HKDF salt can differ from the contract. Set them explicitly and test against the server.
 
 ## References
 
@@ -111,3 +134,5 @@ Maps the sender rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md) 
 - [RFC 8017: PKCS #1 v2.2](https://www.rfc-editor.org/rfc/rfc8017.html)
 - [`pointycastle` package](https://pub.dev/packages/pointycastle)
 - [FIPS 186-5: Digital Signature Standard](https://csrc.nist.gov/pubs/fips/186-5/final)
+- [RFC 7748: Elliptic Curves for Security](https://www.rfc-editor.org/rfc/rfc7748)
+- [RFC 5869: HKDF](https://www.rfc-editor.org/rfc/rfc5869)
