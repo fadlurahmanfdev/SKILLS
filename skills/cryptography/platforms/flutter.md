@@ -8,8 +8,8 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 - Practice: [RSA](../practices/rsa.md)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
 - Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md)
-- Contracts: the app owns them, see [`SKILL.md`](../SKILL.md#contracts-what-an-app-defines). The notes below link to the scheme contract they depend on.
-- Also read [Android / Kotlin](kotlin.md) and [iOS / Swift](swift.md): keys and key storage live in the native layer.
+- App decisions: the app owns them. They are in the Best practice part of each scheme file. The notes below link to the scheme file they depend on.
+- Keys and key storage live in the native layer. Do not read the whole [Android / Kotlin](kotlin.md) and [iOS / Swift](swift.md) files: read only the native sections that the notes for your scheme below link to.
 
 ## Approach
 
@@ -49,7 +49,7 @@ Platform reference for cryptography in a Flutter app. The rules live in the prac
 
 ## Ed25519 notes
 
-Maps the sender rules in [the Ed25519 practice](../practices/ed25519.md#signing) to Flutter. The signed-message layout is the app's [contract](../contracts/signed-message.md). This file covers the sender (signer) only; the recipient is on the server. The key is software, wrapped by a native non-exportable key: read the Ed25519 notes in [Android / Kotlin](kotlin.md#ed25519-client-notes) and [iOS / Swift](swift.md#ed25519-notes).
+Maps the sender rules in [the Ed25519 practice](../practices/ed25519.md#signing) to Flutter. The signed-message layout is the app's [decisions](../practices/signed-message.md). This file covers the sender (signer) only; the recipient is on the server. The key is software, wrapped by a native non-exportable key: read the Ed25519 notes in [Android / Kotlin](kotlin.md#ed25519-client-notes) and [iOS / Swift](swift.md#ed25519-notes).
 
 | Rule | Flutter |
 |------|---------|
@@ -72,7 +72,7 @@ Maps the sender rules in [the RSA practice](../practices/rsa.md) to Flutter. Thi
 | Return the key facts | The native layer returns the public key, the key size and the protection level (hardware or software) to Dart, and Dart sends them at enrollment |
 | Size fallback | The fallback order runs in the native layer, as in the practice. Dart never picks a smaller size on its own |
 | Pure Dart | Only for a software key, and only when a native path does not exist. Take the unwrapped key from the plugin for one call, then overwrite the `Uint8List` |
-| Contract parameters | Set the OAEP hash, MGF1 hash and PSS salt length explicitly to the contract values on both native sides and in Dart. Never rely on a package default |
+| Agreed parameters | Set the OAEP hash, MGF1 hash and PSS salt length explicitly to the agreed values on both native sides and in Dart. Never rely on a package default |
 | Validate the recipient public key | Check the size range (2048 to 4096) and exponent before wrapping, in Dart as well as native |
 | Uniform error | Map every native and Dart failure to one error type before it reaches the UI |
 
@@ -83,8 +83,8 @@ Maps the sender rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md) 
 | Rule | Flutter |
 |------|---------|
 | Private key stays native | Create, store and sign in the plugin. Dart sends the message bytes and a key alias, and receives only the signature bytes |
-| Return the key facts | The native layer returns the public key (contract encoding), the key ID and the protection level (hardware or software, and attestation when the policy needs it). Dart sends them at enrollment |
-| One signature encoding | Android and iOS return different encodings by default. The plugin converts to the contract encoding in each native layer, with the tested converter, so Dart always receives the same bytes. Dart never re-encodes |
+| Return the key facts | The native layer returns the public key (agreed encoding), the key ID and the protection level (hardware or software, and attestation when the policy needs it). Dart sends them at enrollment |
+| One signature encoding | Android and iOS return different encodings by default. The plugin converts to the agreed encoding in each native layer, with the tested converter, so Dart always receives the same bytes. Dart never re-encodes |
 | Same bytes on both platforms | The app passes the message as a `Uint8List` to the native signer. The plugin does not assemble or label it, so both platforms sign the same bytes |
 | Pure Dart | Only for a software key, and only when no native path exists. Take the wrapped key from the plugin for one call, sign, then overwrite the `Uint8List` |
 | Signature and key checks | Check the signature length (64 bytes for raw) and the public key encoding before verifying, in Dart as well as native |
@@ -99,7 +99,7 @@ Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md)
 |------|---------|
 | One layer does the whole exchange | Agree, derive and seal in one native call (or all in Dart). Dart sends the recipient public key, the `info` bytes and the message, and receives the sender public key and the payload. The shared secret and the derived key never cross the channel |
 | Pass `info` through | The app passes `info` as a `Uint8List`. The plugin does not assemble or label it, so the keys do not differ between platforms |
-| Public key encodings | The plugin converts to the contract encodings in each native layer, with one tested converter. Dart sees only contract bytes. Android and iOS return different public key forms by default |
+| Public key encodings | The plugin converts to the agreed encodings in each native layer, with one tested converter. Dart sees only agreed bytes. Android and iOS return different public key forms by default |
 | Fresh key per exchange | The plugin creates a new ephemeral key pair for every call and keeps no state between calls |
 | Validation | Check the length and encoding in Dart as well as native. The checks in the practice apply in every layer |
 | Hardware key | Only a device that is the recipient needs one. The plugin holds it behind an alias, and only the public key and the protection level cross the channel |
@@ -124,7 +124,7 @@ Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md)
 - Ed25519: the web target runs a different code path from mobile. TODO: confirm the `cryptography` package behaviour on web before using it there.
 - ECDH and HKDF: a derived key returned to Dart is a plain `Uint8List` that cannot be erased reliably. Keep the cipher in the same native call whenever you can.
 - ECDH and HKDF: the web target has no hardware key store. Treat any key there as software.
-- ECDH and HKDF: package defaults for the public key encoding, the secret length and the HKDF salt can differ from the contract. Set them explicitly and test against the server.
+- ECDH and HKDF: package defaults for the public key encoding, the secret length and the HKDF salt can differ from the agreed values. Set them explicitly and test against the server.
 
 ## References
 

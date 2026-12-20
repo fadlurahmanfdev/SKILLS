@@ -8,7 +8,7 @@ Platform reference for cryptography on iOS. The rules live in the practice files
 - Practice: [RSA](../practices/rsa.md)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
 - Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md)
-- Contracts: the app owns them, see [`SKILL.md`](../SKILL.md#contracts-what-an-app-defines). The notes below link to the scheme contract they depend on.
+- App decisions: the app owns them. They are in the Best practice part of each scheme file. The notes below link to the scheme file they depend on.
 
 ## Libraries and APIs
 
@@ -28,16 +28,16 @@ Prefer a vetted implementation. Do not build a scheme from raw primitives.
 | X25519 agreement | CryptoKit [`Curve25519.KeyAgreement`](https://developer.apple.com/documentation/cryptokit/curve25519/keyagreement) (`PrivateKey`, `PublicKey`), `sharedSecretFromKeyAgreement(with:)` | Software key only. The Secure Enclave cannot hold it. TODO: confirm the minimum iOS version on the reference page |
 | P-256 agreement, software key | CryptoKit [`P256.KeyAgreement`](https://developer.apple.com/documentation/cryptokit/p256/keyagreement) | Use for the ephemeral sender key |
 | P-256 agreement, Secure Enclave key | CryptoKit [`SecureEnclave.P256.KeyAgreement.PrivateKey`](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/keyagreement/privatekey) | Non-exportable. For a device that is itself the recipient. See [ECDH and HKDF notes](#ecdh-and-hkdf-notes) |
-| HKDF-SHA256 | CryptoKit [`SharedSecret`](https://developer.apple.com/documentation/cryptokit/sharedsecret): `hkdfDerivedSymmetricKey(using:salt:sharedInfo:outputByteCount:)` | The shared secret goes straight into the derivation and never becomes `Data`. Do not use `x963DerivedSymmetricKey` unless the contract names that KDF |
+| HKDF-SHA256 | CryptoKit [`SharedSecret`](https://developer.apple.com/documentation/cryptokit/sharedsecret): `hkdfDerivedSymmetricKey(using:salt:sharedInfo:outputByteCount:)` | The shared secret goes straight into the derivation and never becomes `Data`. Do not use `x963DerivedSymmetricKey` unless the app's decisions names that KDF |
 
 ## AES notes
 
-Maps the rules in [the AES practice](../practices/aes.md#encrypt) to iOS. The version byte, key ID, label and `aad` contents are the app's [contract](../contracts/aes.md), not part of the library.
+Maps the rules in [the AES practice](../practices/aes.md#encrypt) to iOS. The version byte, key ID, label and `aad` contents are the app's [decisions](../practices/aes.md#best-practice-the-app-follows-to-use-the-flow), not part of the library.
 
 | Rule | iOS |
 |------|-----|
 | Library-generated nonce | Omit `nonce:` in `seal`. CryptoKit creates a random 12-byte nonce; read it from the returned `SealedBox` |
-| Sealed output | `SealedBox.combined` is `nonce ‖ ciphertext ‖ tag` (12-byte nonce only). Return it as it is. A version byte or key ID in front is the app's contract |
+| Sealed output | `SealedBox.combined` is `nonce ‖ ciphertext ‖ tag` (12-byte nonce only). Return it as it is. A version byte or key ID in front is part of the app's payload layout |
 | Open from the payload | `AES.GCM.SealedBox(combined:)` then `open`. A short or malformed payload throws |
 | Bind `aad` | Pass the same bytes in `authenticating:` on both sides |
 | Uniform error | Catch every error from `SealedBox(combined:)` and `open` and return one error |
@@ -45,11 +45,11 @@ Maps the rules in [the AES practice](../practices/aes.md#encrypt) to iOS. The ve
 
 ## HPKE notes
 
-Maps the rules in [the HPKE practice](../practices/hpke.md#seal-and-open) to iOS. The `info` and `aad` contents are the app's [contract](../contracts/hpke.md).
+Maps the rules in [the HPKE practice](../practices/hpke.md#seal-and-open) to iOS. The `info` and `aad` contents are the app's [decisions](../practices/hpke.md#best-practice-the-app-follows-to-use-the-flow).
 
 | Rule | iOS |
 |------|-----|
-| Suite from the contract | CryptoKit's predefined X25519 suite uses ChaCha20-Poly1305. The contract suite needs a custom `HPKE.Ciphersuite(kem:kdf:aead:)`, see the snippet |
+| Suite from the app's decisions | CryptoKit's predefined X25519 suite uses ChaCha20-Poly1305. The agreed suite needs a custom `HPKE.Ciphersuite(kem:kdf:aead:)`, see the snippet |
 | Validate the recipient public key | Check the length (32 bytes), then `Curve25519.KeyAgreement.PublicKey(rawRepresentation:)`, which throws on invalid input |
 | Fresh ephemeral key per message | Create a new `HPKE.Sender` for every message. Do not reuse a sender or `encapsulatedKey` |
 | Payload layout | `sender.encapsulatedKey ‖ sender.seal(...)` (ciphertext and tag together). Check the length before building a `Recipient` |
@@ -58,7 +58,7 @@ Maps the rules in [the HPKE practice](../practices/hpke.md#seal-and-open) to iOS
 
 ## Ed25519 notes
 
-Maps the rules in [the Ed25519 practice](../practices/ed25519.md#signing) to iOS. The signed-message layout is the app's [contract](../contracts/ed25519.md). This file covers the sender (signer) only; the recipient is on the server.
+Maps the rules in [the Ed25519 practice](../practices/ed25519.md#signing) to iOS. The signed-message layout is the app's [decisions](../practices/ed25519.md#best-practice-the-app-follows-to-use-the-flow). This file covers the sender (signer) only; the recipient is on the server.
 
 | Rule | iOS |
 |------|-----|
@@ -84,7 +84,7 @@ The Secure Enclave holds only P-256 keys, and cannot import a key. An RSA key ca
 |--------|-----|-----------|
 | Wrapped by a Secure Enclave key (preferred) | Create the RSA key pair in software, export the private key, wrap it with a Secure Enclave P-256 key, and store only the wrapped bytes in the Keychain | Higher: the private key is encrypted at rest by a hardware key, and the user gate applies when it is unwrapped |
 | Permanent `SecKey` in the Keychain | `SecKeyCreateRandomKey` with `kSecAttrIsPermanent` and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, no sync | Lower: protected at rest by the Keychain, but a software key |
-| Do not use RSA | If the contract does not require RSA and you want a hardware-bound key, use a Secure Enclave P-256 key directly for signing (see [ECDSA P-256 notes](#ecdsa-p-256-notes)) or key agreement | Highest: the key never leaves the hardware. Needs a contract that accepts P-256 instead of RSA |
+| Do not use RSA | If the app does not require RSA and you want a hardware-bound key, use a Secure Enclave P-256 key directly for signing (see [ECDSA P-256 notes](#ecdsa-p-256-notes)) or key agreement | Highest: the key never leaves the hardware. Needs a recipient that accepts P-256 instead of RSA |
 
 ### Store the RSA key with the Secure Enclave (wrapped option)
 
@@ -103,14 +103,14 @@ The Secure Enclave holds only P-256 keys, and cannot import a key. An RSA key ca
 |------|-----|
 | Wrap a symmetric key | `SecKeyCreateEncryptedData` with the recipient public key and `kSecKeyAlgorithmRSAEncryptionOAEPSHA256`. Wrap a 32-byte AES key only |
 | Sign | `SecKeyCreateSignature` with `kSecKeyAlgorithmRSASignatureMessagePSSSHA256` |
-| Contract parameters | TODO: confirm the MGF1 hash and the PSS salt length these constants use on the [`SecKeyAlgorithm`](https://developer.apple.com/documentation/security/seckeyalgorithm) reference, and record them in the contract. The server MUST use the same values |
+| Agreed parameters | TODO: confirm the MGF1 hash and the PSS salt length these constants use on the [`SecKeyAlgorithm`](https://developer.apple.com/documentation/security/seckeyalgorithm) reference, and record them in the app's decisions. The server MUST use the same values |
 | Validate the recipient public key | Decode with `SecKeyCreateWithData` (`kSecAttrKeyClassPublic`), check the size with `SecKeyCopyAttributes`, and check the exponent. The range is 2048 to 4096 bits |
 | Check support first | `SecKeyIsAlgorithmSupported` for the algorithm and the operation before using it |
 | Uniform error | Catch every `CFError` and return one error |
 
 ## ECDSA P-256 notes
 
-Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing) to iOS. The signed-message layout is the app's [contract](../contracts/ecdsa-p256.md). This file covers the sender (signer) only; the recipient is on the server. Unlike Ed25519 and RSA, the Secure Enclave holds this key type, so the key can stay non-exportable and nothing needs wrapping.
+Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing) to iOS. The signed-message layout is the app's [decisions](../practices/ecdsa-p256.md#best-practice-the-app-follows-to-use-the-flow). This file covers the sender (signer) only; the recipient is on the server. Unlike Ed25519 and RSA, the Secure Enclave holds this key type, so the key can stay non-exportable and nothing needs wrapping.
 
 ### Create and keep the key
 
@@ -128,14 +128,14 @@ Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing)
 
 | Rule | iOS |
 |------|-----|
-| Hash once | `signature(for: data)` hashes with SHA-256 inside the call. Pass the message `Data`, never a digest of it. Use the digest overload only when the contract says so |
+| Hash once | `signature(for: data)` hashes with SHA-256 inside the call. Pass the message `Data`, never a digest of it. Use the digest overload only when the app's decisions say so |
 | No nonce | `signature(for:)` takes only the message. Do not look for a nonce parameter |
 | Sign the exact bytes | Sign the `Data` the caller passes, unchanged. The app builds it, not the signer |
-| Signature encoding | `ECDSASignature.rawRepresentation` is the raw form and `derRepresentation` the DER form. Use the one the contract names. TODO: confirm the raw size is 64 bytes by a test; the reference gives no byte sizes |
+| Signature encoding | `ECDSASignature.rawRepresentation` is the raw form and `derRepresentation` the DER form. Use the one the app's decisions name. TODO: confirm the raw size is 64 bytes by a test; the reference gives no byte sizes |
 | Public key bytes | `publicKey.derRepresentation` is the DER form for the registered key, `x963Representation` is the ANSI X9.63 form (the SEC 1 uncompressed point). TODO: confirm that `derRepresentation` is SubjectPublicKeyInfo by a test against the server |
 | Own-signature check | `privateKey.publicKey.isValidSignature(sig, for: data)` right after signing, for high-value keys |
-| Validate a recipient or registered key | Build `P256.Signing.PublicKey(derRepresentation:)` (or `x963Representation:`), which throws on an invalid key. Still check the curve and the encoding the contract names |
-| High-S | TODO: the reference does not say whether `isValidSignature` rejects the twin signature `(r, n-s)`. Do not rely on it; apply the contract policy on the server |
+| Validate a recipient or registered key | Build `P256.Signing.PublicKey(derRepresentation:)` (or `x963Representation:`), which throws on an invalid key. Still check the curve and the encoding the app's decisions name |
+| High-S | TODO: the reference does not say whether `isValidSignature` rejects the twin signature `(r, n-s)`. Do not rely on it; apply the app's policy on the server |
 | Uniform error | Catch every error from key creation, signing and verification and return one error |
 
 ### Do not mix the two signing paths
@@ -144,7 +144,7 @@ CryptoKit and the Security framework (`SecKeyCreateSignature` with an ECDSA algo
 
 ## ECDH and HKDF notes
 
-Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to iOS. This file covers the sender only; the recipient is on the server. In [Flow A](../contracts/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral. A Secure Enclave agreement key is for a device that is itself the recipient, and only P-256 is possible there.
+Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to iOS. This file covers the sender only; the recipient is on the server. In [Flow A](../practices/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral. A Secure Enclave agreement key is for a device that is itself the recipient, and only P-256 is possible there.
 
 ### Agree and derive (sender)
 
@@ -155,7 +155,7 @@ Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md)
 | Validate the recipient key (P-256) | `P256.KeyAgreement.PublicKey(x963Representation:)` for a SEC 1 uncompressed point, or `derRepresentation:` for SubjectPublicKeyInfo. TODO: the reference does not say whether these reject an off-curve point or the point at infinity. Add those test vectors, and check in your own code until a test shows the initializer throws |
 | Agree | `privateKey.sharedSecretFromKeyAgreement(with: publicKey)` returns a `SharedSecret`. Do not copy its bytes out except for the all-zero check |
 | All-zero check | X25519: read the secret once with `withUnsafeBytes`, compare to zero without an early exit, and end the exchange when it is zero. TODO: confirm whether CryptoKit already throws, and add a small-order test vector |
-| Derive | `sharedSecret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: contractSalt, sharedInfo: info, outputByteCount: 32)`, one call per key with its own `info`. It returns a `SymmetricKey` |
+| Derive | `sharedSecret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: agreedSalt, sharedInfo: info, outputByteCount: 32)`, one call per key with its own `info`. It returns a `SymmetricKey` |
 | Public key for the payload | X25519: `rawRepresentation` (32 bytes). P-256: `x963Representation` (65 bytes). The P-256 `rawRepresentation` is `x ‖ y` without the `0x04` prefix: never send it as the uncompressed form. TODO: confirm both sizes by a test |
 | `info` bytes | Pass the `Data` the app built, unchanged. When the app puts a public key in `info`, the canonical forms are X25519 `rawRepresentation` and P-256 `x963Representation`. `derRepresentation` is not canonical |
 | Use the key | Pass the `SymmetricKey` to `AES.GCM.seal` as in [the AES notes](#aes-notes). Do not turn it into `Data` |
@@ -204,8 +204,8 @@ Use this for any exportable key the Secure Enclave cannot hold (an AES data key,
 | Unwrap | `SecKeyCreateDecryptedData` with the same algorithm. This runs inside the Secure Enclave and applies the access control, so it can require the user |
 | After unwrapping | The key is plain data in app memory. Use it, then drop it: the Secure Enclave protects the key at rest, not while it is in use |
 
-- MUST use the same ECIES algorithm for wrap and unwrap, and record it in the contract. TODO: confirm the algorithm constant (for example `eciesEncryptionCofactorVariableIVX963SHA256AESGCM`) in the [`SecKeyAlgorithm`](https://developer.apple.com/documentation/security/seckeyalgorithm) reference. Apple documents the Secure Enclave key but not this wrap pattern.
-- MUST NOT write your own wrap from raw ECDH and a hand-built key derivation unless the contract requires it.
+- MUST use the same ECIES algorithm for wrap and unwrap, and record it in the app's decisions. TODO: confirm the algorithm constant (for example `eciesEncryptionCofactorVariableIVX963SHA256AESGCM`) in the [`SecKeyAlgorithm`](https://developer.apple.com/documentation/security/seckeyalgorithm) reference. Apple documents the Secure Enclave key but not this wrap pattern.
+- MUST NOT write your own wrap from raw ECDH and a hand-built key derivation unless the app requires it.
 - If the Secure Enclave key is lost or invalidated, the wrapped key is unrecoverable. See the key-loss rule in the [AES practice](../practices/aes.md#key-handling).
 
 ## Gotchas
@@ -228,7 +228,7 @@ Use this for any exportable key the Secure Enclave cannot hold (an AES data key,
 - ECDSA P-256: a new CryptoKit Secure Enclave key is not stored anywhere on its own. Persist the `dataRepresentation` yourself, or the key is gone after the next launch.
 - ECDSA P-256: `P256.Signing.PrivateKey` and its `rawRepresentation` cannot be zeroed reliably. Create a software key only when signing and drop it at once.
 - ECDH and HKDF: the Secure Enclave holds P-256 only. Do not look for an X25519 enclave key.
-- ECDH and HKDF: P-256 public keys have three forms in CryptoKit (`rawRepresentation` 64 bytes, `x963Representation` 65 bytes, `derRepresentation`). Use the one the contract names, and convert once, at the edge.
+- ECDH and HKDF: P-256 public keys have three forms in CryptoKit (`rawRepresentation` 64 bytes, `x963Representation` 65 bytes, `derRepresentation`). Use the one the app's decisions name, and convert once, at the edge.
 - ECDH and HKDF: derive with `hkdfDerivedSymmetricKey`, not `x963DerivedSymmetricKey`. A mismatch with the recipient KDF derives a different key on each side with no error until decryption fails.
 - ECDH and HKDF: a Secure Enclave key blob is bound to the device. Reinstall on a new device, restore, or `.biometryCurrentSet` invalidation loses it, so the exchange starts again with a new key.
 - ECDH and HKDF: `SharedSecret` equality is constant time, but its bytes still sit in memory until released. Derive at once and drop it.
@@ -236,7 +236,7 @@ Use this for any exportable key the Secure Enclave cannot hold (an AES data key,
 
 ## Snippet
 
-Custom suite that matches the contract (X25519, HKDF-SHA256, AES-256-GCM). Verified against the swift-crypto source; TODO: confirm on the CryptoKit reference page.
+Custom suite that matches the agreed suite (X25519, HKDF-SHA256, AES-256-GCM). Verified against the swift-crypto source; TODO: confirm on the CryptoKit reference page.
 
 ```swift
 let suite = HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, aead: .AES_GCM_256)

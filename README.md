@@ -76,8 +76,7 @@ Browse the ecosystem at [skills.sh](https://skills.sh/).
 skills/
 ├── cryptography/            # target layout: skills/<skill-name>/
 │   ├── SKILL.md
-│   ├── practices/
-│   ├── contracts/           # per scheme, plus shared files
+│   ├── practices/           # per scheme: flow, then best practice; plus shared files
 │   └── platforms/
 ├── ux-skills/               # target layout, SKILL.md only
 │   └── SKILL.md
@@ -99,7 +98,7 @@ skills/
 - Target path pattern: `skills/<skill-name>/SKILL.md`. Skills still on `skills/<category>/<skill-name>/` are being migrated one at a time.
 - AI agents creating or editing skills: read [AGENTS.md](AGENTS.md).
 - No root `SKILL.md` (that would shadow nested skills).
-- Optional per skill: `practices/`, `contracts/`, `platforms/`, `references/`, `scripts/`, `assets/`.
+- Optional per skill: `practices/`, `platforms/`, `references/`, `scripts/`, `assets/`.
 
 ## Current skills
 

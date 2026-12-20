@@ -8,7 +8,7 @@ Platform reference for cryptography on Android. The rules live in the practice f
 - Practice: [RSA](../practices/rsa.md)
 - Practice: [ECDSA P-256](../practices/ecdsa-p256.md)
 - Practice: [ECDH and HKDF](../practices/ecdh-hkdf.md)
-- Contracts: the app owns them, see [`SKILL.md`](../SKILL.md#contracts-what-an-app-defines). The notes below link to the scheme contract they depend on.
+- App decisions: the app owns them. They are in the Best practice part of each scheme file. The notes below link to the scheme file they depend on.
 
 ## Libraries and APIs
 
@@ -36,7 +36,7 @@ Pick the platform API when `minSdk` allows it, otherwise a library. Record the c
 
 ## AES client notes
 
-Maps the rules in [the AES practice](../practices/aes.md#encrypt) to Android. The version byte, key ID, label and `aad` contents are the app's [contract](../contracts/aes.md), not part of the library.
+Maps the rules in [the AES practice](../practices/aes.md#encrypt) to Android. The version byte, key ID, label and `aad` contents are the app's [decisions](../practices/aes.md#best-practice-the-app-follows-to-use-the-flow), not part of the library.
 
 | Rule | Android |
 |------|---------|
@@ -50,7 +50,7 @@ Maps the rules in [the AES practice](../practices/aes.md#encrypt) to Android. Th
 
 ## HPKE client notes
 
-Maps the rules in [the HPKE practice](../practices/hpke.md#seal-and-open) to Android. The `info` and `aad` contents are the app's [contract](../contracts/hpke.md).
+Maps the rules in [the HPKE practice](../practices/hpke.md#seal-and-open) to Android. The `info` and `aad` contents are the app's [decisions](../practices/hpke.md#best-practice-the-app-follows-to-use-the-flow).
 
 | Rule | Android |
 |------|---------|
@@ -63,7 +63,7 @@ Maps the rules in [the HPKE practice](../practices/hpke.md#seal-and-open) to And
 
 ## Ed25519 client notes
 
-Maps the rules in [the Ed25519 practice](../practices/ed25519.md#signing) to Android. The signed-message layout is the app's [contract](../contracts/ed25519.md). This file covers the sender (signer) only; the recipient is on the server.
+Maps the rules in [the Ed25519 practice](../practices/ed25519.md#signing) to Android. The signed-message layout is the app's [decisions](../practices/ed25519.md#best-practice-the-app-follows-to-use-the-flow). This file covers the sender (signer) only; the recipient is on the server.
 
 | Rule | Android |
 |------|---------|
@@ -76,7 +76,7 @@ Maps the rules in [the Ed25519 practice](../practices/ed25519.md#signing) to And
 | Uniform error | Catch `GeneralSecurityException` and every other failure and return one error |
 | Wipe the seed | Keep it as a `ByteArray` and `fill(0)` it in a `finally` block |
 | Encode the payload | `Base64.NO_WRAP` over the bytes |
-| Tink output prefix | A Tink key variant with an output prefix adds bytes to the signature. Use the variant with no prefix, or put the prefix in the contract (TODO: confirm the variant names in the Tink docs) |
+| Tink output prefix | A Tink key variant with an output prefix adds bytes to the signature. Use the variant with no prefix, or put the prefix in the payload layout (TODO: confirm the variant names in the Tink docs) |
 
 ## RSA client notes
 
@@ -100,7 +100,7 @@ Follows [the key size order in the practice](../practices/rsa.md#key-size-and-fa
 | Step | Android |
 |------|---------|
 | 1. Hardware 3072 | Keystore with `setIsStrongBoxBacked(true)` when `FEATURE_STRONGBOX_KEYSTORE` is present, then without the flag (TEE) |
-| 2. Hardware 2048, or software 3072 | Keystore at 2048, or a software 3072 key. The contract chooses |
+| 2. Hardware 2048, or software 3072 | Keystore at 2048, or a software 3072 key. The app chooses |
 | 3. Software 2048 | JCA key pair, wrapped |
 | Record the result | Read the key size from the public key. Read the security level from `KeyInfo` (`KeyFactory.getInstance(...).getKeySpec(key, KeyInfo::class.java)`). Send both at enrollment |
 
@@ -111,7 +111,7 @@ TODO: confirm on the official reference which Keystore tiers (StrongBox, TEE) li
 | Rule | Android |
 |------|---------|
 | Validate the recipient public key | Decode with `KeyFactory.getInstance("RSA")` and `X509EncodedKeySpec`, then check the modulus `bitLength` is 2048 to 4096 and the exponent is 65537 |
-| Wrap the symmetric key | `Cipher.getInstance("RSA/ECB/OAEPPadding")` with an explicit `OAEPParameterSpec` (SHA-256, MGF1, the MGF1 digest from the contract, `PSource.PSpecified.DEFAULT`). Never use the default spec |
+| Wrap the symmetric key | `Cipher.getInstance("RSA/ECB/OAEPPadding")` with an explicit `OAEPParameterSpec` (SHA-256, MGF1, the MGF1 digest from the app's decisions, `PSource.PSpecified.DEFAULT`). Never use the default spec |
 | Do not encrypt data directly | Wrap a 32-byte AES key only. Check the input is within the OAEP limit first |
 | Sign | `Signature.getInstance("RSASSA-PSS")` with an explicit `PSSParameterSpec`. TODO: confirm the PSS parameters and salt length the Keystore accepts on the [`KeyGenParameterSpec`](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec) reference |
 | Gate use on the user | `setUserAuthenticationRequired(true)` with `BiometricPrompt`, then use the key in the `CryptoObject` |
@@ -121,7 +121,7 @@ TODO: confirm on the official reference which Keystore tiers (StrongBox, TEE) li
 
 ## ECDSA P-256 client notes
 
-Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing) to Android. The signed-message layout is the app's [contract](../contracts/ecdsa-p256.md). This file covers the sender (signer) only; the recipient is on the server.
+Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing) to Android. The signed-message layout is the app's [decisions](../practices/ecdsa-p256.md#best-practice-the-app-follows-to-use-the-flow). This file covers the sender (signer) only; the recipient is on the server.
 
 ### Create the key
 
@@ -142,7 +142,7 @@ Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing)
 | Hash once | `Signature.getInstance("SHA256withECDSA")` hashes inside the call. Pass the message bytes, never a digest of them |
 | No nonce | Do not set any random or nonce parameter. The Keystore generates it |
 | Sign the exact bytes | Call `update` with the `ByteArray` the caller passes, unchanged. The app builds it, not the signer |
-| Signature encoding | `Signature.sign()` for `SHA256withECDSA` returns a DER-encoded value in the JCA convention. TODO: confirm on the `Signature` reference and by a test on a real Keystore key. Convert to raw `r ‖ s` with the tested converter before sending when the contract is raw |
+| Signature encoding | `Signature.sign()` for `SHA256withECDSA` returns a DER-encoded value in the JCA convention. TODO: confirm on the `Signature` reference and by a test on a real Keystore key. Convert to raw `r ‖ s` with the tested converter before sending when the app's decisions is raw |
 | Own-signature check | Verify with the matching public key right after signing, for high-value keys |
 | Uniform error | Catch `GeneralSecurityException` and every other failure and return one error |
 | Encode the payload | `Base64.NO_WRAP` over the bytes |
@@ -150,7 +150,7 @@ Maps the rules in [the ECDSA P-256 practice](../practices/ecdsa-p256.md#signing)
 
 ## ECDH and HKDF client notes
 
-Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to Android. This file covers the sender only; the recipient is on the server. In [Flow A](../contracts/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral, so no Keystore key is needed. A Keystore agreement key is for a device that is itself the recipient.
+Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md) to Android. This file covers the sender only; the recipient is on the server. In [Flow A](../practices/ecdh-hkdf.md#flow-a-one-shot-exchange) the sender key pair is software and ephemeral, so no Keystore key is needed. A Keystore agreement key is for a device that is itself the recipient.
 
 ### Agree and derive (sender)
 
@@ -158,12 +158,12 @@ Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md)
 |------|---------|
 | Ephemeral key per exchange | A new `KeyPairGenerator` pair for every exchange (`EC` with `secp256r1`, or `XDH` with `NamedParameterSpec.X25519`). Drop every reference after the agreement. JCA keys cannot be zeroed reliably |
 | Validate the recipient key (X25519) | Base64-decode, check exactly 32 bytes, then build the key with `KeyFactory` (`XDH`) and `XECPublicKeySpec`. The wire form is little-endian and the spec takes a `BigInteger`, so reverse the bytes in one converter. TODO: confirm on the `XECPublicKeySpec` reference |
-| Validate the recipient key (P-256) | Decode the contract encoding with `KeyFactory` (`EC`) and `X509EncodedKeySpec`, or from an uncompressed point with `ECPublicKeySpec`. Then apply the checks in the [verification profile](../practices/ecdsa-p256.md#verification-profile): curve, range and on-curve. TODO: confirm whether the Android provider checks that the point is on the curve; until then check it in your own code |
+| Validate the recipient key (P-256) | Decode the agreed encoding with `KeyFactory` (`EC`) and `X509EncodedKeySpec`, or from an uncompressed point with `ECPublicKeySpec`. Then apply the checks in the [verification profile](../practices/ecdsa-p256.md#verification-profile): curve, range and on-curve. TODO: confirm whether the Android provider checks that the point is on the curve; until then check it in your own code |
 | Agree | `KeyAgreement.getInstance("ECDH")` or `"XDH"`, `init(privateKey)`, `doPhase(publicKey, true)`, then `generateSecret()` returning a `ByteArray`. Do not use the overload that returns a `SecretKey` |
 | Length and all-zero checks | X25519: end the exchange when `MessageDigest.isEqual(secret, ByteArray(32))` is true. P-256: require 32 bytes. TODO: confirm whether the provider already rejects an all-zero X25519 result |
 | `info` bytes | Pass the `ByteArray` the app built, unchanged. When the app puts a public key in `info`, the canonical forms are X25519 raw 32 bytes and P-256 uncompressed 65 bytes. `getEncoded()` returns X.509, which is not canonical |
 | Public key for the payload | X25519: the `XECPublicKey` `u` value as 32 little-endian bytes. P-256: `0x04 ‖ x ‖ y` from `ECPublicKey.w`, each coordinate left-padded to 32 bytes. Test both against the server |
-| Derive | HKDF-SHA256 from the libraries table, with the contract salt, one call per key, each with its own `info` |
+| Derive | HKDF-SHA256 from the libraries table, with the agreed salt, one call per key, each with its own `info` |
 | Wipe | `fill(0)` the secret, the derived key bytes and the `info` buffer in a `finally` block. `SecretKeySpec` copies its input, so wipe both |
 | Uniform error | Catch `GeneralSecurityException` and every other failure and return one error |
 | Encode the payload | `Base64.NO_WRAP` over the bytes |
@@ -212,7 +212,7 @@ Maps the sender rules in [the ECDH and HKDF practice](../practices/ecdh-hkdf.md)
 - Ed25519: a wrapped seed is lost with its Keystore wrapping key (reinstall, restore, invalidation). Re-register a new public key with the recipient: see the key-loss rule in the practice.
 - Ed25519: do not rely on a crypto provider bundled with the platform for Ed25519. Its version depends on the device and is not under your control.
 - Ed25519: where the Keystore generates the key, the private key cannot be read, and the sign call needs digest `NONE`.
-- RSA, interop: the Keystore uses SHA-1 as the OAEP **MGF1 digest** by default, even when the OAEP digest is SHA-256. The server must use the same pair, or the app must set the MGF1 digest where the API allows it. The [Android cryptography guide](https://developer.android.com/privacy-and-security/cryptography) describes this difference. An Android change adds a setter for MGF1 digests behind a feature flag; TODO: confirm the API level before relying on it. Record the real pair in the contract and see [the matching server row](java-spring-boot.md#rsa-decryption-and-verification-on-the-server).
+- RSA, interop: the Keystore uses SHA-1 as the OAEP **MGF1 digest** by default, even when the OAEP digest is SHA-256. The server must use the same pair, or the app must set the MGF1 digest where the API allows it. The [Android cryptography guide](https://developer.android.com/privacy-and-security/cryptography) describes this difference. An Android change adds a setter for MGF1 digests behind a feature flag; TODO: confirm the API level before relying on it. Record the real pair in the app's decisions and see [the matching server row](java-spring-boot.md#rsa-decryption-and-verification-on-the-server).
 - RSA: key generation can take seconds. Run it off the main thread, once, before the first use.
 - RSA: do not create a Keystore RSA key with PKCS#1 v1.5 padding for new code. Allow only OAEP for decryption keys and PSS for signing keys.
 - RSA: a software key is lost with its Keystore wrapping key (reinstall, restore, invalidation). Re-provision a new key and re-enroll the public key.
